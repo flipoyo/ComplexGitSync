@@ -6,7 +6,7 @@ Ring: 1 (filesystem only, no subprocess — sync_gitignore writes .gitignore
 Contract: own the in-memory GitTree/WorkingGitTree structures, traversal,
     lifecycle state, and .gitignore maintenance; to_cgs() only delegates
     to cgs_format.py.
-Imports: cgs_format, errors, git_branch, git_repo
+Imports: cgs_format, data_spec, errors, git_branch, git_repo
 
 This module is the **GitTree anchor** — the authoritative source for the
 in-memory tree structure, lifecycle, registry, and tree-level utilities.
@@ -46,7 +46,8 @@ from enum import Enum, StrEnum
 from pathlib import Path, PurePath, PurePosixPath
 from typing import TYPE_CHECKING, Any, TypeVar
 
-from ..errors import ConfigValidationError, GitSyncError
+from ..errors import ConfigValidationError, GitSyncError, NestedConfigDiscoveryError
+from ..git_repo.data_spec import DataSpec
 from ..git_repo.git_branch import resolve_declared_ref, resolve_entry_ref
 from ..git_repo.git_repo import (
     AccessProtocol,
@@ -1410,10 +1411,29 @@ def _normalize_repo_id_segment(relative_path: PurePath | str | None) -> str:
     return PurePosixPath(raw).as_posix()
 
 
+def _refuse_different_data(entry: WorkingRepo, nested_document: CgsDocument, nested_path: Path) -> None:
+    """Refuse a nested ``.cgs`` whose own root entry declares another ``data`` than *entry* has.
+
+    Called before *entry* is changed, while ``source_cgs_path`` still names
+    the file that declared its ``data`` (DataOnRoot D2).
+    """
+    root_found, declared = False, None
+    for repo in nested_document.repos:
+        if _is_root_repo_spec(repo, nested_document.project_name, root_found):
+            root_found, declared = True, DataSpec.from_entry(repo)  # the last one gives the identity
+    if entry.data is not None and declared is not None and declared != entry.data:
+        raise NestedConfigDiscoveryError(
+            f"{entry.name}: {entry.source_cgs_path} declares data = {entry.data.to_dict()}, "
+            f"but {nested_path} declares data = {declared.to_dict()} for the same repository. "
+            "Make the two declarations the same, or keep only one of them."
+        )
+
+
 def _apply_repo_identity(
     entry: WorkingRepo,
     repo: dict[str, Any],
     default_branch: str | None,
+    parent_data: DataSpec | None = None,
 ) -> None:
     """Apply *repo*'s declared identity to *entry* — the root's own case,
     at load time (`registry.py`) and at nested-config resolution
@@ -1429,6 +1449,11 @@ def _apply_repo_identity(
     survived serialisation, and did nothing: the root's target came only
     from the document's own ``default_branch``, set once before any entry
     was even read (DiscoverRoundTrip F1).
+
+    ``data`` comes from *repo* too, never from another entry of its file.
+    When *repo* declares none, *parent_data* is used: what the parent
+    ``.cgs`` declares for the mount, passed by discovery only. Two that
+    differ are refused first, by :func:`_refuse_different_data` (DataOnRoot).
     """
     entry.gitprovider = _parse_enum(GitProvider, repo.get("gitprovider"), GitProvider.GITHUB)
     entry.project_owner_name = _as_optional_str(repo.get("project_owner_name"))
@@ -1440,6 +1465,7 @@ def _apply_repo_identity(
     entry.default_branch = str(repo.get("default_branch") or default_branch)
     entry.fallback_branch = _as_optional_str(repo.get("fallback_branch"))
     entry.nested_config = _as_optional_str(repo.get("nested_config"))
+    entry.data = DataSpec.from_entry(repo) or parent_data
     target = resolve_declared_ref(repo, document_default_branch=default_branch)
     entry.target_ref_kind = target.kind
     entry.target_ref_name = target.name

@@ -14,7 +14,7 @@ import tomllib
 
 import pytest
 
-from ComplexGitSync.errors import ConfigValidationError
+from ComplexGitSync.errors import ConfigValidationError, NestedConfigDiscoveryError
 from ComplexGitSync.git_repo.data_spec import DataSpec
 from ComplexGitSync.git_repo.git_repo import GitRepo
 from ComplexGitSync.merkle import MerkleRoot
@@ -243,6 +243,140 @@ def test_a_nested_cgs_carries_data_through_discovery(tmp_path):
 
     assert by_name["results"].data == DataSpec("dvc")
     assert by_name["plain"].data is None and by_name["parent"].data is None
+
+
+# --- DataOnRoot: the root's own declaration, and a nested .cgs that describes its own repository ---
+
+ROOT_DATA = 'data = { backend = "dvc" }'
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f'project = "demo"\nrepos = [{{ repository = "github:acme/demo", relative_path = ".", {ROOT_DATA} }}, "github:acme/lib"]\n',
+        f'project = "demo"\nrepos = [{{ repository = "github:acme/demo", {ROOT_DATA} }}, "github:acme/lib"]\n',
+        f'project = "demo"\nrepos = [{{ repository = "github:acme/other-name", {ROOT_DATA} }}]\n',
+    ],
+    ids=["relative_path", "project_name", "sole_repository"],
+)
+def test_the_root_keeps_its_data_from_cgs_to_gts_and_back(tmp_path, text):
+    snapshot = _snapshot(tmp_path, text)
+    assert snapshot.integrity_schema == MerkleRoot.DATA_SCHEMA
+    assert {state["relative_path"]: state.get("data") for state in snapshot.repo_states}["."] == {"backend": "dvc"}
+    assert snapshot.integrity_mismatches() == []
+
+    gts_path = tmp_path / "state.gts"
+    snapshot.to_toml(gts_path)
+    (tmp_path / "project.cgs").unlink()
+    restored = RegistryTranslator.from_gts_document(GtsDocument.from_toml(gts_path), tree_root=tmp_path)
+
+    assert restored.get("root").data == DataSpec("dvc")
+    rewritten = RegistryTranslator.to_gts_document(restored, command_origin="snapshot", source_cgs_path=None)
+    rewritten.ensure_snapshot_hash()
+    assert rewritten.gittree_root == snapshot.gittree_root
+    assert [repo["data"] for repo in restored.to_cgs().repos if "data" in repo] == [{"backend": "dvc"}]
+
+
+def test_a_schema_one_state_whose_root_lost_its_data_still_loads_and_keeps_its_name(tmp_path):
+    """The ``.cgs`` declares data on the root, and the State holds none, as 8.14.1 to 8.16.2 wrote it."""
+    source = _cgs(tmp_path, f'project = "demo"\nrepos = [{{ repository = "github:acme/demo", relative_path = ".", {ROOT_DATA} }}, "github:acme/lib"]\n')
+    tree = RegistryTranslator.from_cgs_document(CgsDocument.from_toml(source), source)
+    tree.get("root").data = None  # the bug
+    written = RegistryTranslator.to_gts_document(tree, command_origin="snapshot", source_cgs_path=None)
+    written.ensure_snapshot_hash()
+    gts_path = tmp_path / "old.gts"
+    written.to_toml(gts_path)
+    old = GtsDocument.from_toml(gts_path)
+
+    assert old.integrity_schema == MerkleRoot.SCHEMA and old.integrity_mismatches() == []
+    restored = RegistryTranslator.from_gts_document(old, tree_root=tmp_path)
+    assert restored.get("root").data is None
+    rewritten = RegistryTranslator.to_gts_document(restored, command_origin="snapshot", source_cgs_path=None)
+    rewritten.ensure_snapshot_hash()
+    assert rewritten.gittree_root == written.gittree_root
+
+
+def _mounted(tmp_path, *, parent: str, nested: str):
+    """A tree mounting ``holder``, whose own nested ``.cgs`` describes it, each with its own *data* text."""
+    (tmp_path / "holder").mkdir()
+    (tmp_path / "holder" / "nested.cgs").write_text(
+        'project = { name = "holder", default_branch = "main" }\n'
+        f'repos = [ {{ repository = "github:acme/holder", relative_path = "."{nested} }}, "github:acme/plain" ]\n',
+        encoding="utf-8",
+    )
+    source = _cgs(
+        tmp_path,
+        'project = "demo"\nrepos = ["github:acme/demo", '
+        f'{{ repository = "github:acme/holder", nested_config = "nested.cgs"{parent} }}]\n',
+    )
+    tree = RegistryTranslator.from_cgs_document(CgsDocument.from_toml(source), source)
+    return tree, next(entry for entry in tree.values() if entry.name == "holder")
+
+
+@pytest.mark.parametrize(
+    ("parent", "nested", "kept"),
+    [
+        (f", {ROOT_DATA}", "", DataSpec("dvc")),
+        ("", f", {ROOT_DATA}", DataSpec("dvc")),
+        (f", {ROOT_DATA}", f", {ROOT_DATA}", DataSpec("dvc")),
+        ("", "", None),
+    ],
+    ids=["parent_only", "nested_only", "both_the_same", "neither"],
+)
+def test_a_nested_cgs_describing_its_own_repository_loses_no_data(tmp_path, parent, nested, kept):
+    from ComplexGitSync.tree.discovery import discover_nested_configs
+
+    tree, holder = _mounted(tmp_path, parent=parent, nested=nested)
+    discover_nested_configs(tree)
+
+    assert holder.data == kept
+    assert next(entry for entry in tree.values() if entry.name == "plain").data is None
+
+
+def test_a_parent_and_a_nested_cgs_that_disagree_on_data_are_refused_before_the_entry_changes(tmp_path, monkeypatch):
+    """Only ``dvc`` is accepted today, so a second backend is allowed here to make two values that differ."""
+    from ComplexGitSync.tree.discovery import discover_nested_configs
+
+    monkeypatch.setattr(DataSpec, "ACCEPTED_BACKENDS", ("dvc", "other"))
+    tree, holder = _mounted(tmp_path, parent=f", {ROOT_DATA}", nested=', data = { backend = "other" }')
+    before, ids = copy.copy(holder), set(tree.repos)
+
+    with pytest.raises(NestedConfigDiscoveryError) as caught:
+        discover_nested_configs(tree)
+
+    message = str(caught.value)
+    assert "holder" in message
+    assert str(tmp_path / "project.cgs") in message and str(tmp_path / "holder" / "nested.cgs") in message
+    assert holder == before and set(tree.repos) == ids
+
+
+TWO_ROOT_ENTRIES = (
+    f'{{ repository = "github:acme/demo", relative_path = "sub", {ROOT_DATA} }}, '
+    '{ repository = "github:acme/other", relative_path = "." }'
+)
+
+
+def test_the_root_never_takes_the_data_of_another_entry(tmp_path):
+    """An entry can match by project name before a later ``"."`` one, whose identity wins: so does its data."""
+    source = _cgs(tmp_path, f'project = "demo"\nrepos = [{TWO_ROOT_ENTRIES}]\n')
+    root = RegistryTranslator.from_cgs_document(CgsDocument.from_toml(source), source).get("root")
+    assert root.project_name == "other" and root.data is None
+
+
+@pytest.mark.parametrize(("parent", "kept"), [("", None), (f", {ROOT_DATA}", DataSpec("dvc"))], ids=["parent_without", "parent_with"])
+def test_a_nested_cgs_never_gives_its_repository_the_data_of_another_entry(tmp_path, monkeypatch, parent, kept):
+    from ComplexGitSync.tree.discovery import discover_nested_configs
+
+    monkeypatch.setattr(DataSpec, "ACCEPTED_BACKENDS", ("dvc", "other"))
+    tree, holder = _mounted(tmp_path, parent=parent, nested="")
+    (tmp_path / "holder" / "nested.cgs").write_text(
+        'project = { name = "holder", default_branch = "main" }\n'
+        'repos = [ { repository = "github:acme/holder", relative_path = "sub", data = { backend = "other" } }, '
+        '{ repository = "github:acme/holder-real", relative_path = "." } ]\n',
+        encoding="utf-8",
+    )
+    discover_nested_configs(tree)
+    assert holder.project_name == "holder-real" and holder.data == kept
 
 
 def test_a_data_spec_is_never_built_around_a_refused_backend():

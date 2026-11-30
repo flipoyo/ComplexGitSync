@@ -1,5 +1,16 @@
 # Changelog
 
+## 8.16.3 - 2026-11-30
+
+- The root repository keeps the `data = { backend = "dvc" }` it declares. It was accepted, then dropped without an
+  error, so a State of a project whose only data was in its root declared `integrity_schema = 1` and did not record it.
+  A State built from the `.cgs` now records it and declares schema 2. **In an existing workspace, run
+  `cgitsync pull <spec>.cgs` once.** Commands that load the latest `.gts` follow it, so until then new States still
+  lack the root's `data`. States already written stay valid and keep their names.
+- A nested `.cgs` that describes its own repository (`relative_path = "."`) can declare its `data`, and no longer loses
+  it. One that declares none keeps what the parent `.cgs` declares. Two declarations that differ are refused, naming
+  the repository and both files. Nothing changes for a project without data.
+
 ## 8.16.2 - 2026-11-27
 
 - A nested `.cgs` can declare the ComplexGitSync that runs `initialise`. A declared entry that holds the running tool is
