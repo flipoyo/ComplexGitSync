@@ -52,7 +52,7 @@ class DataRun:
 class DataRunner:
     """Starts the data tools' processes; the only code outside ``git_runner`` that starts any."""
 
-    #: Seconds a question may take: a status, a configuration read, an online check.
+    #: Seconds a question may take: a workspace question or a configuration read.
     QUERY_TIMEOUT = 120.0
     #: Seconds an operation that moves or hashes a dataset may take.
     TRANSFER_TIMEOUT = 6 * 3600.0

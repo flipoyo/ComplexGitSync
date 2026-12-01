@@ -2,7 +2,7 @@
 
 Ring: 3
 Contract: The tree-wide Git commands: pull, checkout, commit, merge, push and their kin.
-Imports: __version__, auth_hints, autofix, client, commit_message, errors, git_branch, git_probes, git_repo, git_tree, git_tree_branch, operations, snapshot_resolver, ticket_gate
+Imports: __version__, auth_hints, autofix, client, commit_message, data_command, errors, git_branch, git_probes, git_repo, git_tree, git_tree_branch, operations, snapshot_resolver, ticket_gate
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from ..errors import (
     GitSyncError,
 )
 from ..tree.commit_message import CommitMessagePolicy
+from ..tree.data_command import DataCommand
 
 if TYPE_CHECKING:
     from ..tree.autofix import RepairOutcome
@@ -105,6 +106,7 @@ class TreeCommands:
             )
             self.client._log_event("pull_start", snapshot_path=resolved_source)
             registry = self.client.load_gts(resolved_source)
+            self.client._data_commands.before_change(DataCommand.PULL)
             registry_values = registry.values() if hasattr(registry, "values") else ()
             if any(not entry.absolute_path.exists() for entry in registry_values):
                 self.client._forced_access_protocol = AccessProtocol(force_access_protocol) if force_access_protocol else None
@@ -125,6 +127,7 @@ class TreeCommands:
             self.client._log_tree_transition(previous_tree_state, registry.lifecycle_state, reason="pull")
             self.client._log_event("pull_end", snapshot_path=resolved_source, output_gts=snapshot_path)
             self.client._warn_environment_drift()
+            self.client._data_commands.fetch(DataCommand.PULL)
             return registry
         raise ValueError(
             f"Unsupported source format '{resolved_source.suffix}' for {resolved_source!s}; expected .cgs or .gts."
@@ -171,6 +174,7 @@ class TreeCommands:
         scope = GitProbes.scope_for(
             registry, private=private, command="pull --force", default=RepoScope.ALL
         )
+        self.client._data_commands.before_change(DataCommand.PULL_FORCE)
         try:
             self.client.orchestre.git_tree.git.pull_force(
                 self.client.git_runner, force_access_protocol=protocol, scope=scope
@@ -194,6 +198,7 @@ class TreeCommands:
         self.client.state_store.record_snapshot(resolved_source, snapshot_path)
         self.client._log_tree_transition(previous_tree_state, registry.lifecycle_state, reason="pull-force")
         self.client._log_event("pull_force_end", source_path=resolved_source, output_gts=snapshot_path)
+        self.client._data_commands.fetch(DataCommand.PULL_FORCE, scope=scope)
         return registry
 
     def autofix(
@@ -991,6 +996,7 @@ class TreeCommands:
         *,
         private: bool = False,
         all_writable: bool = False,
+        update_data: bool = True,
     ) -> WorkingGitTree:
         """Stage changes across the full tree, leaf-first.
 
@@ -1002,6 +1008,10 @@ class TreeCommands:
         today's exact behaviour. With *paths* given, each one is resolved to
         its owning repo (see :func:`~.git_tree.resolve_repo_for_path`) and
         staged there individually, leaving every other repo untouched.
+
+        A tracked data output that changed is updated first, and its pointer
+        staged. ``release freeze`` passes ``update_data=False``: it never
+        saves changed data itself (DataRoundTrip R6).
         """
         registry = self.client.get_dependency_registry()
         previous_state = registry.lifecycle_state
@@ -1012,7 +1022,9 @@ class TreeCommands:
             scope=scope.value,
         )
         self.client.last_write_outcomes = GitProbes.as_write_outcomes(
-            OperatingSpace(self.client.get_dependency_registry()).add(self.client.git_runner, paths=paths, scope=scope)
+            OperatingSpace(self.client.get_dependency_registry()).add(
+                self.client.git_runner, paths=paths, scope=scope,
+                data=self.client._data_commands.update if update_data else None)
         )
         self.client._log_tree_transition(previous_state, registry.lifecycle_state, reason="add")
         self.client._log_event("add_end", staged=sum(1 for o in self.client.last_write_outcomes if o.acted))
@@ -1094,12 +1106,15 @@ class TreeCommands:
         previous_state = registry.lifecycle_state
         scope = self.client._write_scope(registry, "push", private, all_writable)
         self.client._log_event("push_start", scope=scope.value)
+        data = self.client._data_commands.guard
+        # Before the memory fold, which commits: changed data refuses the push before anything is written.
+        data.assert_unchanged(registry, DataCommand.PUSH)
         self.client._memory_commands._fold_memory_before_push()
         protocol = AccessProtocol(force_access_protocol) if force_access_protocol else None
         try:
             self.client.last_write_outcomes = GitProbes.as_write_outcomes(
                 OperatingSpace(self.client.get_dependency_registry()).push(
-                    self.client.git_runner, force_access_protocol=protocol, scope=scope
+                    self.client.git_runner, force_access_protocol=protocol, scope=scope, data=data
                 )
             )
         except GitSyncError as exc:

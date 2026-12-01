@@ -1096,6 +1096,7 @@ class ComplexGitSyncClient:
         private: bool = False,
         release: tuple[tuple[str, str], ...] | None = None,
         root_tag_message: Callable[[], str] | None = None,
+        unpushed: frozenset[str] = frozenset(),
     ) -> WorkingGitTree:
         """Freeze a release by committing, tagging, and pushing leaf-first.
 
@@ -1125,6 +1126,7 @@ class ComplexGitSyncClient:
             stage_all=stage_all,
             scope=scope,
             root_tag_message=root_tag_message,
+            unpushed=unpushed,
         )
         snapshot_path = self.write_gts_snapshot(
             command_origin="freeze_release",

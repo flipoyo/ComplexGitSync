@@ -28,8 +28,8 @@ def announce(client: ComplexGitSyncClient, command_name: str) -> None:
     for report in reports:
         said = "; ".join(report.diagnostics)
         print(f"data: {report.repo} ({report.backend}): {report.state.name}{': ' + said if said else ''}", file=sys.stderr)
-    # NOT_MATERIALIZED is what a fresh install looks like: the remote answers, and nothing was pulled yet.
-    if any(report.state not in (DataStatus.READY, DataStatus.NOT_MATERIALIZED) for report in reports):
+    # UNKNOWN is a repository where DVC tracks nothing yet, so there was nothing to fetch.
+    if any(report.state not in (DataStatus.READY, DataStatus.UNKNOWN) for report in reports):
         print("data: the Git tree is installed; the data lines above say what is still missing.", file=sys.stderr)
 
 

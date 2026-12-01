@@ -47,7 +47,7 @@ from ..tree.gts_document import GtsDocument
 
 if TYPE_CHECKING:
     from ..git_repo.git_runner import GitRunner
-    from ..tree.operations import RepoBranches, RepoOutcome
+    from ..tree.operations import DataGuard, DataUpdate, RepoBranches, RepoOutcome
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,11 +203,12 @@ class OperatingSpace:
         *,
         paths: Sequence[str | Path] | None = None,
         scope: RepoScope = RepoScope.PROJECT,
+        data: DataUpdate | None = None,
     ) -> tuple[RepoOutcome, ...]:
         """Stage *paths*, or every change, across the tree."""
         from ..tree.operations import add_tree
 
-        return add_tree(self._ready(), git_runner, paths=paths, scope=scope)
+        return add_tree(self._ready(), git_runner, paths=paths, scope=scope, data=data)
 
     def rm(
         self,
@@ -287,17 +288,34 @@ class OperatingSpace:
         *,
         force_access_protocol: AccessProtocol | None = None,
         scope: RepoScope = RepoScope.PROJECT,
+        data: DataGuard | None = None,
     ) -> tuple[RepoOutcome, ...]:
         """Push the tree, leaf-first."""
         from ..tree.operations import push_tree
 
-        return push_tree(self._ready(), git_runner, force_access_protocol=force_access_protocol, scope=scope)
+        return push_tree(
+            self._ready(), git_runner, force_access_protocol=force_access_protocol, scope=scope, data=data)
 
     def tag(self, git_runner: GitRunner, tag_name: str, *, scope: RepoScope = RepoScope.WRITABLE) -> None:
         """Tag and push *tag_name* across the tree."""
         from ..tree.operations import tag_tree
 
         tag_tree(self._ready(), git_runner, tag_name, scope=scope)
+
+    def commit_release(
+        self,
+        git_runner: GitRunner,
+        tag_name: str,
+        *,
+        message: str | None = None,
+        stage_all: bool = True,
+        scope: RepoScope = RepoScope.WRITABLE,
+    ) -> frozenset[str]:
+        """Make every commit a release will hold, before anything is tagged or pushed; the branches to push."""
+        from ..tree.operations import commit_release
+
+        return commit_release(
+            self._ready(), git_runner, tag_name, message=message, stage_all=stage_all, scope=scope)
 
     def freeze(
         self,
@@ -308,6 +326,7 @@ class OperatingSpace:
         stage_all: bool = True,
         scope: RepoScope = RepoScope.WRITABLE,
         root_tag_message: Callable[[], str] | None = None,
+        unpushed: frozenset[str] = frozenset(),
     ) -> None:
         """Commit, tag and push a release across the tree."""
         from ..tree.operations import freeze_release_tree
@@ -320,6 +339,7 @@ class OperatingSpace:
             stage_all=stage_all,
             scope=scope,
             root_tag_message=root_tag_message,
+            unpushed=unpushed,
         )
 
 

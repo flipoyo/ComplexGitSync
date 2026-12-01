@@ -2,7 +2,7 @@
 
 Ring: 2
 Contract: Push, tag and release across the tree, leaf-first.
-Imports: address_guard, errors, git_repo, git_tree, orchestre, outcome, partial_failure, preflight, restart
+Imports: address_guard, data_command, data_guard, errors, git_repo, git_tree, orchestre, outcome, partial_failure, preflight, restart
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from ...git_repo.git_repo import (
     RepoScope,
     WorkingRepo,
 )
+from ..data_command import DataCommand
 from ..git_tree import (
     ROOT_REPO_ID,
     WorkingGitTree,
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
     from ...orchestre import GitRunner
 
 from .address_guard import AddressGuard
+from .data_guard import DataGuard
 from .encryption_guard import EncryptionGuard
 from .outcome import RepoOutcome
 from .partial_failure import TreeSweep
@@ -44,6 +46,7 @@ class PushOperation:
         *,
         force_access_protocol: AccessProtocol | None = None,
         scope: RepoScope = RepoScope.PROJECT,
+        data: DataGuard | None = None,
     ) -> tuple[RepoOutcome, ...]:
         """Push all repos to their remotes, leaf-first.
 
@@ -59,6 +62,12 @@ class PushOperation:
 
         *force_access_protocol*, when given, rewrites each repo's remote to
         that protocol before pushing (``--force-protocol`` on ``push``).
+
+        With *data*, each data repository in scope that is not an input has
+        its data published, and the remote verified to hold it, before its
+        refs; one that fails either keeps its refs unpushed. A pointer naming data found nowhere refuses the whole push
+        before any repository moves. The changed-data check is the caller's,
+        since it must run before anything at all is written.
 
         Returns one :class:`RepoOutcome` per repository pushed. ``acted`` is
         ``False`` for a repository that had nothing new to send — its branch
@@ -79,6 +88,8 @@ class PushOperation:
         repos = list(iter_tree_leaf_first(tree, scope))
         refs = {repo.repo_id: PushOperation._branch_to_push(repo, git_runner) for repo in repos}
         AddressGuard.assert_no_address(tree, git_runner, operation_name="push", scope=scope, refs=refs)
+        if data is not None:
+            data.assert_pushable(tree, scope=scope)
 
         def push_one(repo: WorkingRepo) -> RepoOutcome:
             remote = repo.remote_name or "origin"
@@ -95,6 +106,10 @@ class PushOperation:
             # upstream either way, so the count that says whether this push
             # carried anything only exists now.
             ahead = Preflight.commits_ahead_of_upstream(git_runner, repo)
+            if data is not None and repo.data is not None and not data.is_input(repo):
+                # The data first: a pointer never reaches the Git remote ahead of what it names.
+                data.publish(repo, DataCommand.PUSH, ref_name or "HEAD")
+                data.verify(repo, DataCommand.PUSH, ref_name or "HEAD")
             git_runner.push(
                 repo.absolute_path,
                 remote=remote,
@@ -199,6 +214,7 @@ class PushOperation:
         stage_all: bool = True,
         scope: RepoScope = RepoScope.WRITABLE,
         root_tag_message: Callable[[], str] | None = None,
+        unpushed: frozenset[str] = frozenset(),
     ) -> None:
         """Freeze a release by committing, tagging, and pushing leaf-first.
 
@@ -213,25 +229,16 @@ class PushOperation:
         commit made a new commit, the branch is pushed with the tag, so the
         remote branch is never left behind the release it carries (R5).
 
+        *unpushed* names, by ``repo_id``, the repositories
+        :meth:`commit_release` found holding commits their remote lacks, whose
+        branch this step still has to push.
+
         With *root_tag_message* (``release freeze``), the root is tagged last,
         once every commit is final, with an annotated tag whose message the
         callable writes: it reads the commits this loop recorded, and tagging
         moves none of them (ReleaseCommand D2).
         """
-        Preflight.assert_ready(tree)
-        Preflight.run_preflight_checks(
-            tree,
-            git_runner,
-            tag_name=tag_name,
-            require_clean=False,
-            operation_name="freeze_release",
-            scope=scope,
-        )
-        if stage_all:
-            for repo in iter_tree_leaf_first(tree, scope):
-                git_runner.stage_all(repo.absolute_path)
-        EncryptionGuard.assert_encrypted(tree, git_runner, operation_name="freeze_release", scope=scope)
-        AddressGuard.assert_no_address(tree, git_runner, operation_name="freeze_release", scope=scope)
+        PushOperation._prepare_release(tree, git_runner, tag_name, stage_all=stage_all, scope=scope)
         commit_message = message or f"freeze release {tag_name}"
 
         # The default is WRITABLE for the same reason as tag_tree: this commits,
@@ -241,9 +248,10 @@ class PushOperation:
         def freeze_one(repo: WorkingRepo) -> RepoOutcome:
             if stage_all:
                 git_runner.stage_all(repo.absolute_path)
-            committed = git_runner.has_staged_changes(repo.absolute_path)
-            if committed:
+            fresh = git_runner.has_staged_changes(repo.absolute_path)
+            if fresh:
                 git_runner.commit(repo.absolute_path, commit_message)
+            committed = fresh or repo.repo_id in unpushed
             annotated_root = root_tag_message is not None and repo.repo_id == ROOT_REPO_ID
             # A tag already at HEAD is an earlier run of this same release, cut short:
             # kept and pushed again. Preflight refused any tag that points elsewhere.
@@ -274,6 +282,75 @@ class PushOperation:
 
         TreeSweep.run("freeze release", list(iter_tree_leaf_first(tree, scope)), freeze_one, retry="cgitsync release freeze")
         tree.recompute_tree_state()
+
+    @staticmethod
+    def commit_release(
+        tree: WorkingGitTree,
+        git_runner: GitRunner,
+        tag_name: str,
+        *,
+        message: str | None = None,
+        stage_all: bool = True,
+        scope: RepoScope = RepoScope.WRITABLE,
+    ) -> frozenset[str]:
+        """Make every commit a release will hold, locally; the ``repo_id`` of each branch still to push.
+
+        Those are the branches holding commits their remote lacks, whether this
+        run made them or an earlier one that stopped before pushing: a resumed
+        release never tags a commit and leaves its branch behind.
+
+        ``release freeze`` runs it on a tree that holds data, so that data is
+        published and verified on the final commits while nothing has been
+        tagged or pushed (DataRoundTrip RD8). It runs the same checks as
+        :meth:`freeze_release_tree` first.
+        """
+        PushOperation._prepare_release(tree, git_runner, tag_name, stage_all=stage_all, scope=scope)
+        commit_message = message or f"freeze release {tag_name}"
+
+        def commit_one(repo: WorkingRepo) -> RepoOutcome:
+            if not git_runner.has_staged_changes(repo.absolute_path):
+                return RepoOutcome(name=repo.name, acted=False, detail="nothing to commit")
+            git_runner.commit(repo.absolute_path, commit_message)
+            repo.commit_sha = git_runner.rev_parse_head(repo.absolute_path)
+            return RepoOutcome(name=repo.name, acted=True, detail=repo.commit_sha)
+
+        repos = list(iter_tree_leaf_first(tree, scope))
+        TreeSweep.run("freeze release", repos, commit_one, retry="cgitsync release freeze")
+        tree.recompute_tree_state()
+        return frozenset(repo.repo_id for repo in repos if PushOperation._holds_unpushed(repo, git_runner))
+
+    @staticmethod
+    def _holds_unpushed(repo: WorkingRepo, git_runner: GitRunner) -> bool:
+        """Whether *repo*'s branch has commits its upstream, or with none every branch of its remote, lacks."""
+        if git_runner.current_branch(repo.absolute_path) is None:
+            return False
+        ahead = Preflight.commits_ahead_of_upstream(git_runner, repo)
+        if ahead is not None:
+            return ahead > 0
+        remote = repo.remote_name or "origin"
+        lacked = git_runner._query(
+            "rev-list", "--max-count=1", "HEAD", "--not", f"--remotes={remote}", cwd=repo.absolute_path)
+        return lacked.returncode != 0 or bool(lacked.stdout.strip())
+
+    @staticmethod
+    def _prepare_release(
+        tree: WorkingGitTree, git_runner: GitRunner, tag_name: str, *, stage_all: bool, scope: RepoScope,
+    ) -> None:
+        """What a release checks and stages before its first commit."""
+        Preflight.assert_ready(tree)
+        Preflight.run_preflight_checks(
+            tree,
+            git_runner,
+            tag_name=tag_name,
+            require_clean=False,
+            operation_name="freeze_release",
+            scope=scope,
+        )
+        if stage_all:
+            for repo in iter_tree_leaf_first(tree, scope):
+                git_runner.stage_all(repo.absolute_path)
+        EncryptionGuard.assert_encrypted(tree, git_runner, operation_name="freeze_release", scope=scope)
+        AddressGuard.assert_no_address(tree, git_runner, operation_name="freeze_release", scope=scope)
 
 
 __all__ = [

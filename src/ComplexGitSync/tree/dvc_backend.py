@@ -1,7 +1,10 @@
 """dvc_backend — the ``dvc`` data backend: each phase against the DVC command line.
 
 Ring: 2 (every process goes through ``DataRunner`` or ``GitRunner``)
-Contract: ``DvcBackend`` answers the ``DataBackend`` protocol with DVC. No call
+Contract: ``DvcBackend`` answers the ``DataBackend`` protocol with DVC. What
+    differs from a pointer is read from ``dvc data status``: ``dvc status`` says
+    only "not in cache" for a changed file whose old copy is gone
+    (``pre_git_commit``, which no command runs, still reads it). No call
     carries ``--force``. A repository that is private and not writable is an
     input: nothing is staged, committed or published in it. A dry run asks DVC
     for no status and reaches no remote, and an offline question asks DVC for
@@ -43,6 +46,9 @@ class DvcBackend:
     _CONFIG_ERROR = 251
     #: How many changed outputs a diagnostic names.
     _SHOWN = 5
+    #: The one step of a plan made with no path: it alone means every changed output, since a plan for
+    #: paths nothing tracks also names no output.
+    _EVERY = "dvc add each tracked output that changed"
 
     def __init__(self, runner: DataRunner | None = None, git: GitRunner | None = None) -> None:
         self.runner = runner or DataRunner()
@@ -61,13 +67,44 @@ class DvcBackend:
         if read_only:
             return DataResult(DataStatus.UNKNOWN, diagnostics=(
                 *notes, "dry run: dvc was not asked for its status, which writes under .dvc/tmp"))
-        answer = self._workspace_status(repo) if offline else self._remote_status(repo, remote)
+        answer = self._data_status(repo) if offline else self._remote_status(repo, remote)
         return self._with(answer, *notes)
 
     def plan_add(self, repo: WorkingRepo, paths: tuple[str, ...]) -> DataPlan:
-        """``dvc add`` for each path; with none, for each tracked output that changed. Runs nothing."""
-        steps = tuple(f"dvc add {path}" for path in paths) or ("dvc add each tracked output that changed",)
-        return DataPlan(paths=tuple(paths), steps=steps)
+        """Which tracked outputs ``add`` updates; it asks Git only, never DVC, and writes nothing.
+
+        With no path: every tracked output that changed. A path that is a
+        tracked output, or sits inside one, is DVC's: that output is updated
+        and Git does not stage the path. A directory holding tracked outputs
+        updates them, and Git stages it as usual. A path nothing tracks is
+        Git's: ``add`` never starts tracking data. One Git ignores in a
+        repository with a pipeline is refused, as a pipeline output may be.
+        """
+        if not paths:
+            return DataPlan(steps=(self._EVERY,))
+        targets = self._targets(repo)
+        chosen: list[str] = []
+        owned: list[str] = []
+        metadata: list[str] = []
+        refused: list[str] = []
+        for requested in paths:
+            path = requested.rstrip("/") or "."
+            owner = next((target for target in targets if self._holds(target, path)), None)
+            if owner is not None:
+                chosen.append(owner)
+                owned.append(requested)
+                folder = owner.rpartition("/")[0]
+                metadata.extend((f"{owner}.dvc", f"{folder}/.gitignore" if folder else ".gitignore"))
+                continue
+            below = [target for target in targets if self._holds(path, target)]
+            chosen.extend(below)
+            if not below and self._ignored(repo, path) and self._files(repo, "dvc.yaml"):
+                refused.append(
+                    f"{requested} is ignored by Git and no .dvc file tracks it. If it is an output of a DVC "
+                    "pipeline (dvc.yaml), cgitsync does not record it: run 'dvc repro' or 'dvc commit'")
+        chosen = list(dict.fromkeys(chosen))
+        return DataPlan(paths=tuple(chosen), steps=tuple(f"dvc add {target}" for target in chosen),
+                        owned=tuple(owned), metadata=tuple(dict.fromkeys(metadata)), refused=tuple(refused))
 
     def plan_remove(self, repo: WorkingRepo, paths: tuple[str, ...]) -> DataPlan:
         """``dvc remove`` for each path's pointer file, which leaves the data on disk. Runs nothing."""
@@ -75,24 +112,38 @@ class DvcBackend:
         return DataPlan(paths=targets, steps=tuple(f"dvc remove {target}" for target in targets))
 
     def prepare_staging(self, repo: WorkingRepo, plan: DataPlan) -> DataResult:
-        """Run a plan: ``dvc add``, or ``dvc remove`` for a removal plan."""
+        """Run a plan: ``dvc add`` on each planned output that changed, or ``dvc remove`` for a removal plan.
+
+        ``dvc add`` runs only on an output a ``.dvc`` file already tracks and
+        whose data differs, so data nobody fetched is never recorded as new.
+        """
         if refused := self._input_refusal(repo, "staging") or self._unusable(repo):
             return refused
+        if plan.refused:
+            return DataResult(DataStatus.FAILED, diagnostics=plan.refused)
         removing = bool(plan.steps) and plan.steps[0].startswith("dvc remove ")
-        targets = plan.paths
-        if not targets and not removing:
-            changed = self._workspace_changes(repo)
-            if isinstance(changed, DataResult):
-                return changed
-            # only a pointer file's own output: never a pipeline's dependency, which is often code Git tracks
-            targets = tuple(path for path, word, tracked in changed if tracked and word == "modified")
+        targets, notes = plan.paths, []
+        if not removing:
+            report = self._data_report(repo)
+            if isinstance(report, DataResult):
+                return report
+            changed = [path for path, word in self._workspace_words(report) if word != "deleted"]
+            tracked = self._targets(repo)
+            wanted = tracked if plan.steps == (self._EVERY,) else plan.paths
+            targets = tuple(target for target in wanted if target in changed)
+            # a changed output no .dvc file tracks belongs to a pipeline: said, never touched
+            if others := [path for path in changed if path not in tracked]:
+                notes.append(f"{', '.join(others[: self._SHOWN])}: changed, and no .dvc file tracks it (a "
+                             "pipeline output is recorded by 'dvc repro' or 'dvc commit', not by cgitsync)")
         if not targets:
-            return DataResult(DataStatus.READY, diagnostics=("nothing to add or remove",))
+            return DataResult(DataStatus.READY, retry_safe=True, diagnostics=tuple(notes))
         verb = "remove" if removing else "add"
         run = self._dvc(repo, verb, "--", *targets, timeout=self.runner.TRANSFER_TIMEOUT)
         if not run.ok:
             return self._failed(run, f"dvc {verb}")
-        return DataResult(DataStatus.READY, retry_safe=True)
+        done = "no longer tracked" if removing else "data updated"
+        return DataResult(DataStatus.READY, retry_safe=True,
+                          diagnostics=(f"{done}: {', '.join(targets)}", *notes))
 
     def pre_git_commit(self, repo: WorkingRepo, *, no_stage: bool) -> DataResult:
         """``dvc commit``, unless ``no_stage`` asks that no pointer file be touched.
@@ -117,7 +168,7 @@ class DvcBackend:
         """Whether a Git change can follow without losing data DVC has not saved."""
         if refused := self._unusable(repo):
             return refused
-        found = self._workspace_status(repo)
+        found = self._data_status(repo)
         if found.state in (DataStatus.READY, DataStatus.NOT_MATERIALIZED):
             return DataResult(DataStatus.READY, retry_safe=True)
         if destructive:
@@ -162,12 +213,23 @@ class DvcBackend:
         return self._transfer_failure(run, verb, online=allow_network)
 
     def publish(self, repo: WorkingRepo, *, revisions: tuple[str, ...]) -> DataResult:
-        """``dvc push`` of what is checked out; any other revision is refused, as ``push`` cannot name one."""
+        """``dvc push`` of what is checked out; any other revision is refused, as ``push`` cannot name one.
+
+        ``dvc push`` sends what the pointer files on disk name, so one that
+        differs from the commit is refused: the commit's own data would stay
+        behind. Its exit code proves little, since it is 0 even for an object
+        found nowhere: ``verify_release``, which follows it, says whether the
+        remote is complete.
+        """
         if refused := self._input_refusal(repo, "publishing") or self._unusable(repo):
             return refused
         if others := [revision for revision in revisions if not self._is_checked_out(repo, revision)]:
             return DataResult(DataStatus.FAILED, diagnostics=(
                 f"dvc push sends what is checked out, and {', '.join(others)} is not: nothing was published",))
+        if revisions and (edited := self._uncommitted_pointers(repo)):
+            return DataResult(DataStatus.DIRTY, diagnostics=(
+                f"{', '.join(edited[: self._SHOWN])}: differs from the commit, so dvc push would not send the "
+                "commit's data: commit the pointers (cgitsync commit), then push; nothing was published",))
         run = self._dvc(repo, "push", timeout=self.runner.TRANSFER_TIMEOUT)
         if run.ok:
             return DataResult(DataStatus.READY, retry_safe=True)
@@ -180,14 +242,15 @@ class DvcBackend:
         if revision is not None and not self._is_checked_out(repo, revision):
             return DataResult(DataStatus.FAILED, diagnostics=(
                 f"dvc status can only check what is checked out, and {revision} is not",))
-        changed = self.git._query("status", "--porcelain", "--", ":(glob)**/*.dvc", ":(glob)**/dvc.lock",
-                                  cwd=repo.absolute_path)
-        if changed.returncode != 0 or changed.stdout.strip():
+        if self._uncommitted_pointers(repo):
             return DataResult(DataStatus.DIRTY, diagnostics=(
                 "DVC pointer files differ from the commit, so the commit's data cannot be checked",))
         remote = self._remote(repo)
         if isinstance(remote, DataResult):
             return remote
+        if not self._tracks_data(repo):
+            return DataResult(DataStatus.READY, retry_safe=True, diagnostics=(
+                "DVC tracks nothing here, so there is no data to check",))
         found = self._remote_status(repo, remote)
         # an object only on the remote is exactly what a release needs: held there
         if found.state is DataStatus.NOT_MATERIALIZED:
@@ -261,10 +324,13 @@ class DvcBackend:
                     f"servers.conf that has Host {alias}>' line to ~/.ssh/config",))
             if resolves is None:
                 notes.append(f"ssh could not be asked about the alias '{alias}'")
-        run = self._dvc(repo, "status", "--cloud", "--json")
+        # it looks at a whole dataset, so it gets a transfer's time: a short limit would refuse a large
+        # one every time (owner, 2026-12-01)
+        limit = self.runner.TRANSFER_TIMEOUT
+        run = self._dvc(repo, "status", "--cloud", "--json", timeout=limit)
         if run.timed_out:
             return DataResult(DataStatus.REMOTE_UNAVAILABLE, retry_safe=True, diagnostics=(
-                *notes, f"the remote '{remote.name}' did not answer within {int(self.runner.QUERY_TIMEOUT)} s"))
+                *notes, f"the remote '{remote.name}' did not answer within {int(limit)} s"))
         if run.returncode == self._CONFIG_ERROR:
             return DataResult(DataStatus.FAILED, diagnostics=(*notes, "DVC refuses its configuration here"))
         objects = self._json(run)
@@ -276,7 +342,14 @@ class DvcBackend:
         if not self._tracks_data(repo):
             return DataResult(DataStatus.UNKNOWN, diagnostics=(
                 *notes, "DVC tracks nothing here yet, so the remote was not contacted"))
-        return self._files_not_on_remote(repo, notes) or self._by_cloud_word(objects, notes)
+        if lacking := self._files_not_on_remote(repo, notes):
+            return lacking
+        answer = self._by_cloud_word(objects, notes)
+        if answer.state is not DataStatus.MISSING_CACHE:
+            return answer
+        gone = [str(path) for path, word in objects.items() if word == "missing"]
+        return DataResult(answer.state, retry_safe=answer.retry_safe,
+                          diagnostics=(*answer.diagnostics, *self._pointer_lines(repo, gone)))
 
     @staticmethod
     def _by_cloud_word(objects: dict[str, Any], notes: list[str]) -> DataResult:
@@ -321,16 +394,91 @@ class DvcBackend:
             (DataStatus.MISSING_CACHE, nowhere, "neither in this clone nor on the remote") if nowhere
             else (DataStatus.DIRTY, sorted(files), "not on the remote yet"))
         shown = ", ".join(named[: self._SHOWN])
+        lacking = self._pointer_lines(repo, named) if nowhere else ()
         return DataResult(state, retry_safe=True, diagnostics=(
-            *notes, "the remote answers", f"{len(named)} file(s) {said}: {shown}"))
+            *notes, "the remote answers", f"{len(named)} file(s) {said}: {shown}", *lacking))
+
+    def _pointer_lines(self, repo: WorkingRepo, files: list[str]) -> tuple[str, ...]:
+        """One ``<pointer file>: not in the remote`` line per pointer naming one of *files*."""
+        targets = self._targets(repo)
+        pointers = (next((f"{target}.dvc" for target in targets if self._holds(target, path.rstrip("/"))),
+                         "dvc.lock") for path in files)
+        return tuple(f"{pointer}: not in the remote" for pointer in list(dict.fromkeys(pointers))[: self._SHOWN])
 
     def _tracks_data(self, repo: WorkingRepo) -> bool:
-        listed = self.git._query("ls-files", "--cached", "--others", "--exclude-standard", "--",
-                                 ":(glob)**/*.dvc", ":(glob)**/dvc.lock", cwd=repo.absolute_path)
+        return bool(self._files(repo, "*.dvc", "dvc.lock"))
+
+    def _files(self, repo: WorkingRepo, *names: str) -> tuple[str, ...]:
+        """The files of *repo* matching *names* at any depth, committed or not, DVC's own directory left out."""
+        listed = self.git._query("-c", "core.quotepath=false", "ls-files", "--cached", "--others",
+                                 "--exclude-standard", "--", *(f":(glob)**/{name}" for name in names),
+                                 cwd=repo.absolute_path)
         # `.dvc` itself matches `*.dvc` as a directory name; only a file inside no `.dvc/` is a pointer
-        return any(not line.startswith(".dvc/") and "/.dvc/" not in line for line in listed.stdout.splitlines())
+        return tuple(line for line in listed.stdout.splitlines()
+                     if not line.startswith(".dvc/") and "/.dvc/" not in line)
+
+    def _targets(self, repo: WorkingRepo) -> tuple[str, ...]:
+        """What a ``.dvc`` file tracks, as ``dvc add`` names it: each pointer's path without ``.dvc``."""
+        return tuple(line.removesuffix(".dvc") for line in self._files(repo, "*.dvc"))
+
+    @staticmethod
+    def _holds(parent: str, path: str) -> bool:
+        """Whether *path* is *parent* or sits inside it, both relative to the repository."""
+        return parent in (".", path) or path.startswith(f"{parent}/")
+
+    def _ignored(self, repo: WorkingRepo, path: str) -> bool:
+        return self.git._query("check-ignore", "-q", "--", path, cwd=repo.absolute_path).returncode == 0
+
+    def _uncommitted_pointers(self, repo: WorkingRepo) -> list[str]:
+        """The committed pointer files that differ from ``HEAD``; a new one ``HEAD`` never held is not counted."""
+        asked = self.git._query("status", "--porcelain", "--", ":(glob)**/*.dvc", ":(glob)**/dvc.lock",
+                                cwd=repo.absolute_path)
+        if asked.returncode != 0:
+            return ["the pointer files (Git could not be asked)"]
+        return [line[3:] for line in asked.stdout.splitlines()
+                if line[:1] not in ("A", "?") and set(line[:2]) & set("MDRU")]
 
     # -- the workspace ----------------------------------------------------------------
+
+    def _data_report(self, repo: WorkingRepo) -> dict[str, Any] | DataResult:
+        """``dvc data status``: the outputs that differ from their pointers, and those the cache lacks."""
+        run = self._dvc(repo, "data", "status", "--json", timeout=self.runner.TRANSFER_TIMEOUT)
+        report = self._json(run)
+        return self._failed(run, "dvc data status") if report is None else report
+
+    @staticmethod
+    def _workspace_words(report: dict[str, Any]) -> list[tuple[str, str]]:
+        """``(output, what happened)`` for each output that differs from its pointer on disk."""
+        return [(str(path).rstrip("/"), word)
+                for word, paths in report.get("uncommitted", {}).items() for path in paths]
+
+    def _data_status(self, repo: WorkingRepo) -> DataResult:
+        """The workspace against its pointers: a change first, then data never fetched, then a lost cache.
+
+        A file gone from the workspace while the cache holds its object was
+        fetched and then deleted, which is a change; gone from both, it was
+        never fetched, which is not. A pipeline whose code changed, with its outputs untouched, is ``READY``:
+        no data differs from a pointer.
+        """
+        report = self._data_report(repo)
+        if isinstance(report, DataResult):
+            return report
+        changes = self._workspace_words(report)
+        lost = [str(path).rstrip("/") for path in report.get("not_in_cache", ())]
+        absent = [path for path, word in changes if word == "deleted" and path in lost]
+        differing = [(path, word) for path, word in changes if not (word == "deleted" and path in lost)]
+        if differing:
+            state, named = DataStatus.DIRTY, [f"{path}: {word}" for path, word in differing]
+        elif absent:
+            state, named = DataStatus.NOT_MATERIALIZED, [f"{path}: not in the workspace" for path in absent]
+        elif lost:
+            state, named = DataStatus.MISSING_CACHE, [f"{path}: not in cache" for path in lost]
+        else:
+            return DataResult(DataStatus.READY, retry_safe=True)
+        shown = named[: self._SHOWN]
+        if len(named) > self._SHOWN:
+            shown.append(f"and {len(named) - self._SHOWN} more")
+        return DataResult(state, retry_safe=True, diagnostics=tuple(shown))
 
     def _workspace_changes(self, repo: WorkingRepo) -> list[tuple[str, str, bool]] | DataResult:
         """``(path, what happened, is a .dvc file's output)`` for everything ``dvc status`` reports."""

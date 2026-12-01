@@ -172,6 +172,9 @@ class _StatusView:
     # Per row of ``rows``: ``locked`` / ``unlocked`` for a repository with
     # git-crypt paths, ``None`` for one without. Empty when not collected.
     crypt: tuple[str | None, ...] = ()
+    # Per row of ``rows``: the data state asked offline, ``None`` for a Git-only repository. Empty
+    # for a tree that holds no data.
+    data: tuple[str | None, ...] = ()
     # USER or DEV, from `WorkingGitTree.profile`; an empty tree holds nothing private.
     profile: str = "user"
 

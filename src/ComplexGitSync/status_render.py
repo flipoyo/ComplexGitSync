@@ -146,6 +146,36 @@ TREE_BRANCH_DETACHED = "detached"
 TREE_BRANCH_UNKNOWN = "unknown"
 
 
+DATA_LEGEND = (
+    "legend: DATA — each data repository's workspace against its pointers, asked offline: ready, dirty "
+    "(data differs from its pointer), not_materialized (not fetched), missing_cache (the local cache "
+    "lacks it), unsupported (no DVC in this environment), failed, unknown; the remote is never asked, "
+    "so nothing here says it holds the data; - = holds no data"
+)
+
+
+def with_data_column(table: str, data: Sequence[str | None]) -> str:
+    """*table* with a last ``DATA`` column: ``-`` for a Git-only repository.
+
+    *data* has one entry per data row, in order, and is empty for a tree that
+    holds no data, whose table is returned unchanged.
+    """
+    if not data:
+        return table
+    lines = table.split("\n")
+    labels = [label or "-" for label in data]
+    width = max(len("DATA"), *(len(label) for label in labels))
+    header, separator, rows = lines[0], lines[1], lines[2:]
+    # Rows are padded to the header, so a column added before this one stays aligned.
+    return "\n".join(
+        [
+            f"{header}  DATA",
+            f"{separator}  {'-' * width}",
+            *(f"{row.ljust(len(header))}  {label}" for row, label in zip(rows, labels, strict=True)),
+        ]
+    )
+
+
 def tree_branch_label(tree_branch: str | None, *, detached: bool) -> str:
     """Name the branch the whole tree is on, for the ``summary`` line.
 
@@ -316,6 +346,7 @@ def _render_status_table(rows: list[tuple[str, str, str, str, str, str, str, str
 
 
 __all__ = [
+    "DATA_LEGEND",
     "EMPTY_WORKSPACE_LINE",
     "PRIVATE_DISTANT_SCOPE_LABEL",
     "PRIVATE_LOCAL_SCOPE_LABEL",
@@ -328,4 +359,5 @@ __all__ = [
     "TREE_BRANCH_UNKNOWN",
     "tree_branch_label",
     "StatusCounts",
+    "with_data_column",
 ]

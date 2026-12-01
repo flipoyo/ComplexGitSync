@@ -103,10 +103,14 @@ _PHASES: dict[DataCommand, tuple[DataPhase, ...]] = {
     DataCommand.CHECKOUT: _CHANGE_THEN_MATERIALIZE,
     DataCommand.BRANCH: (DataPhase.PRE_GIT_CHANGE,),
     DataCommand.MERGE: _CHANGE_THEN_MATERIALIZE,
-    DataCommand.PUSH: (DataPhase.CONFIGURE, DataPhase.PUBLISH),
+    # ``inspect`` runs twice: offline before anything is written, for changed data, and online after
+    # ``configure``, for what the remote lacks (DataRoundTrip R2, R6, RD9). ``verify_release`` follows
+    # ``publish``: a publication's own success proves nothing about data found nowhere.
+    DataCommand.PUSH: (DataPhase.INSPECT, DataPhase.CONFIGURE, DataPhase.PUBLISH, DataPhase.VERIFY_RELEASE),
     DataCommand.TAG: (DataPhase.VERIFY_RELEASE,),
+    # No ``pre_git_commit``: a freeze never saves changed data itself (DataRoundTrip R6, RD8).
     DataCommand.RELEASE_FREEZE: (
-        DataPhase.PRE_GIT_COMMIT, DataPhase.CONFIGURE, DataPhase.PUBLISH, DataPhase.VERIFY_RELEASE),
+        DataPhase.INSPECT, DataPhase.CONFIGURE, DataPhase.PUBLISH, DataPhase.VERIFY_RELEASE),
     DataCommand.RELEASE_LOAD: (DataPhase.CONFIGURE, DataPhase.MATERIALIZE),
     DataCommand.VERIFY: _INSPECT,
 }

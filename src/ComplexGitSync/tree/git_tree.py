@@ -1042,7 +1042,8 @@ def format_view_tree(
         branch = entry.target_ref_name or resolve_entry_ref(entry).name
         fb = entry.fallback_branch
         fb_str = f" fb={fb}" if fb and fb != branch else ""
-        return f"{entry.name} ({node_type}) [{sync_state}] @{sha} br={branch}{fb_str}"
+        data_str = f" [{entry.data.backend.upper()}]" if entry.data is not None else ""
+        return f"{entry.name} ({node_type}) [{sync_state}] @{sha} br={branch}{fb_str}{data_str}"
 
     lines: list[str] = []
     lines.append(render_node(root_entry))

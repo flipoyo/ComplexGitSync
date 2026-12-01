@@ -346,7 +346,7 @@ def test_an_install_configures_before_it_asks(tmp_path, monkeypatch):
     client.orchestre.data_manager.register("dvc", lambda: fake)
     _install(tmp_path, monkeypatch, data=', data = { backend = "dvc" }', client=client)
 
-    assert fake.methods() == ["configure", "inspect"]
+    assert fake.methods() == ["configure", "materialize", "inspect"]
     assert fake.calls[-1][2] == {"offline": False}
 
 

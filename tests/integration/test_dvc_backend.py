@@ -101,11 +101,19 @@ def test_the_offline_inspection_reads_the_workspace(tmp_path):
     changed = backend.inspect(repo, offline=True)
     assert changed.state is DataStatus.DIRTY and "a.csv: modified" in changed.diagnostics
 
-    (root / "a.csv").unlink()
+    (root / "a.csv").unlink()  # fetched, then deleted: the cache still holds it, so it is a change
+    gone = backend.inspect(repo, offline=True)
+    assert gone.state is DataStatus.DIRTY and "a.csv: deleted" in gone.diagnostics
+
+    _lose_cache(root)  # with neither the file nor the cache, it was never fetched: not a change
     assert backend.inspect(repo, offline=True).state is DataStatus.NOT_MATERIALIZED
 
-    _lose_cache(root)
+    (root / "a.csv").write_text("1\n", encoding="utf-8")  # the pointer's own bytes, and no cache
     assert backend.inspect(repo, offline=True).state is DataStatus.MISSING_CACHE
+
+    (root / "a.csv").write_text("2\n", encoding="utf-8")  # a change whose old copy is gone is still a change
+    lost = backend.inspect(repo, offline=True)
+    assert lost.state is DataStatus.DIRTY and "a.csv: modified" in lost.diagnostics
 
 
 def test_the_online_inspection_reads_the_remote(tmp_path):
@@ -137,18 +145,24 @@ def test_nothing_tracked_never_claims_the_remote_answers(tmp_path):
 # --- staging, committing, changing --------------------------------------------------------
 
 
-def test_prepare_staging_adds_new_and_changed_outputs_and_removes_pointers(tmp_path):
+def test_prepare_staging_updates_tracked_outputs_tracks_none_and_removes_pointers(tmp_path):
     root = _repo(tmp_path)
     backend, repo = DvcBackend(), _entry(root)
+    (root / "a.csv").write_text("changed\n", encoding="utf-8")
     (root / "b.csv").write_text("b\n", encoding="utf-8")
 
-    assert backend.prepare_staging(repo, backend.plan_add(repo, ("b.csv",))).state is DataStatus.READY
-    assert (root / "b.csv.dvc").is_file()
+    # a path nothing tracks is Git's: it starts no tracking, and updates no other output
+    new = backend.plan_add(repo, ("b.csv",))
+    assert (new.paths, new.owned) == ((), ())
+    assert backend.prepare_staging(repo, new).state is DataStatus.READY
+    assert not (root / "b.csv.dvc").exists()
+    assert backend.inspect(repo, offline=True).state is DataStatus.DIRTY
 
-    (root / "a.csv").write_text("changed\n", encoding="utf-8")
     assert backend.prepare_staging(repo, backend.plan_add(repo, ())).state is DataStatus.READY
     assert backend.inspect(repo, offline=True).state is DataStatus.READY
+    assert not (root / "b.csv.dvc").exists()
 
+    _dvc(root, "add", "-q", "b.csv")
     assert backend.prepare_staging(repo, backend.plan_remove(repo, ("b.csv",))).state is DataStatus.READY
     assert not (root / "b.csv.dvc").exists() and (root / "b.csv").read_text(encoding="utf-8") == "b\n"
 
@@ -171,7 +185,9 @@ def test_staging_with_no_path_never_adds_a_pipelines_dependency(tmp_path):
     answer = backend.prepare_staging(repo, backend.plan_add(repo, ()))
 
     assert not (root / "train.sh.dvc").exists(), answer.describe()
-    assert backend.inspect(repo, offline=True).diagnostics == ("train.sh: modified",)
+    assert answer.diagnostics == ("data updated: sub/b.csv",)
+    # changed code is not data that differs from a pointer
+    assert backend.inspect(repo, offline=True).state is DataStatus.READY
 
 
 def test_pre_git_commit_never_forces_a_changed_output_into_its_pointer(tmp_path):

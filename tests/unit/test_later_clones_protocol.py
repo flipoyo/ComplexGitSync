@@ -34,7 +34,7 @@ def _release_commands(monkeypatch, tmp_path: Path, seen: dict) -> ReleaseCommand
     monkeypatch.setattr(commands, "project_name", lambda: "P")
     monkeypatch.setattr(commands, "list_releases", lambda: [{"tag": "P-1", "loadable": True}])
     monkeypatch.setattr(commands, "_state_file", lambda row: tmp_path / "state.gts")
-    monkeypatch.setattr(commands, "_load_in_place", lambda tag, path: seen.update(in_place=client._forced_access_protocol))
+    monkeypatch.setattr(commands, "_load_in_place", lambda tag, path, *, restore: seen.update(in_place=client._forced_access_protocol))
     return commands
 
 
@@ -74,6 +74,7 @@ def test_pull_of_a_gts_restores_missing_repositories_over_the_forced_protocol(tm
         _log_event=lambda *args, **kwargs: None,
         load_gts=lambda path: {"lib": missing},
         _restore_gts_snapshot=restore,
+        _data_commands=SimpleNamespace(before_change=lambda command: None),
     )
     with pytest.raises(_Stop):
         TreeCommands(client).pull(source, force_access_protocol="https")

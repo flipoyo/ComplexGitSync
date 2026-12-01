@@ -178,11 +178,12 @@ def test_publish_commit_and_release_receive_their_arguments(tmp_path):
     results = _repos(tmp_path)[1]
     context = DataContext(no_stage=True, revisions=("abc",), revision="v1")
 
+    manager.dispatch(DataCommand.COMMIT, results, context, phase=DataPhase.PRE_GIT_COMMIT)
     for phase in DataCommand.RELEASE_FREEZE.phases:
         manager.dispatch(DataCommand.RELEASE_FREEZE, results, context, phase=phase)
 
     assert [args for _, _, args in fake.calls] == [
-        {"no_stage": True}, {}, {"revisions": ("abc",)}, {"revision": "v1"}]
+        {"no_stage": True}, {"offline": True}, {}, {"revisions": ("abc",)}, {"revision": "v1"}]
 
 
 # --- a dry run, a failure, a secret ---------------------------------------------------------

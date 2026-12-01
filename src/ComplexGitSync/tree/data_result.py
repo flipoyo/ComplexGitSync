@@ -38,6 +38,12 @@ class DataPlan:
     paths: tuple[str, ...] = ()
     #: One line per action the backend would take, in order, for a reader or a dry run.
     steps: tuple[str, ...] = ()
+    #: The requested paths whose bytes the backend manages: Git must not stage them itself.
+    owned: tuple[str, ...] = ()
+    #: The files Git stages once the plan has run, such as the pointers; one that does not exist is skipped.
+    metadata: tuple[str, ...] = ()
+    #: Why a requested path cannot be handled, one line each; a plan holding any runs nothing.
+    refused: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

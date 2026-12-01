@@ -44,6 +44,16 @@ class InstallFrontierError(GitSyncError):
     """
 
 
+class DataNotReadyError(GitSyncError):
+    """Git is where the command put it, and some repository's data is not.
+
+    ``pull`` and a restore fetch data once Git has settled, never roll Git back,
+    and raise this rather than report ``READY`` (DataRoundTrip RD3). A subclass
+    of :class:`GitSyncError`; the CLI tells it apart so as not to suggest
+    ``pull --force``, which fetches no data.
+    """
+
+
 class NestedConfigDiscoveryError(ComplexGitSyncError):
     """Raised when nested .cgs discovery fails or is ambiguous."""
 
@@ -55,6 +65,7 @@ class TreeNotReadyError(ComplexGitSyncError):
 __all__ = [
     "ComplexGitSyncError",
     "ConfigValidationError",
+    "DataNotReadyError",
     "GitSyncError",
     "InstallFrontierError",
     "NestedConfigDiscoveryError",

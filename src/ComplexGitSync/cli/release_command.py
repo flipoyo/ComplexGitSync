@@ -86,6 +86,9 @@ def _execute_freeze(client: ComplexGitSyncClient, source: Path, args: argparse.N
     if args.dry_run:
         print(f"tag_subject={plan['tag']}: {plan['subject']}")
         actions = ("git add --all", f"git commit -m {args.message!r}", "cgitsync pull", "git push", f"tag {plan['tag']} and record the State")
+        registry = getattr(client, "get_dependency_registry", None)
+        if registry is not None and any(repo.data is not None for repo in registry().values()):
+            actions = ("check data against its pointers and the data remotes", *actions[:3], "dvc push and verify the data on the final commits", *actions[3:])
         _print_dry_run_plan(client, command_name="release-freeze", actions=actions)
         return 0
     client.freeze_release(args.message, force_tag=args.force_tag, force_access_protocol=args.force_access_protocol)

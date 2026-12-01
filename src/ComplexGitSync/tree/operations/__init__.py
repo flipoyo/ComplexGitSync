@@ -2,7 +2,7 @@
 
 Ring: 2
 Contract: re-export the package surface unchanged.
-Imports: ancestors, branch, commit, fetch, memory_merge, merge, outcome, preflight, push, removal, restart
+Imports: ancestors, branch, commit, data_guard, data_update, fetch, memory_merge, merge, outcome, preflight, push, removal, restart
 """
 
 from __future__ import annotations
@@ -19,6 +19,12 @@ from .branch import (
 )
 from .commit import (
     CommitOperation,
+)
+from .data_guard import (
+    DataGuard,
+)
+from .data_update import (
+    DataUpdate,
 )
 from .fetch import (
     FetchOperation,
@@ -68,6 +74,7 @@ commit_tree = CommitOperation.commit_tree
 create_global_branch = BranchOperation.create_global_branch
 list_branches = BranchOperation.list_branches
 fetch_tree = FetchOperation.fetch_tree
+commit_release = PushOperation.commit_release
 freeze_release_tree = PushOperation.freeze_release_tree
 merge_into_status = MergeOperation.merge_into_status
 merge_into_tree = MergeOperation.merge_into_tree
@@ -92,6 +99,8 @@ __all__ = [
     "BranchTopologyConflict",
     "BranchTopologyReport",
     "CommitOperation",
+    "DataGuard",
+    "DataUpdate",
     "MERGE_INTO_ACTS",
     "MERGE_RESOLVE_HINT",
     "MemoryMergeOperation",
@@ -113,6 +122,7 @@ __all__ = [
     "close_branch",
     "commit_tree",
     "create_global_branch",
+    "commit_release",
     "freeze_release_tree",
     "list_branches",
     "fetch_tree",

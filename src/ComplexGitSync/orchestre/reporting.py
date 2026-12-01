@@ -20,6 +20,7 @@ from ..git_repo.git_repo import (
 from ..json_render import JsonRender
 from ..operating_space.operating_space import OperatingSpace
 from ..status_render import (
+    DATA_LEGEND,
     PROJECT_SCOPE_LABEL,
     SCOPE_LEGEND,
     SYNC_LEGEND,
@@ -31,6 +32,7 @@ from ..status_render import (
     _status_line_targets_any,
     _status_summary_counts,
     tree_branch_label,
+    with_data_column,
 )
 from ..tree.git_tree import (
     ROOT_REPO_ID,
@@ -164,6 +166,7 @@ class Reporting:
             memory_dirty=memory_dirty,
             profile=registry.profile.value,
             crypt=crypt,
+            data=self.client._data_commands.status_states(entries),
         )
 
     def status_json(self) -> str:
@@ -176,6 +179,9 @@ class Reporting:
             payload = JsonRender.empty_status(cgshome=str(view.workspace), use_case=view.use_case, cgitsync_branch=view.branch_label, lifecycle_state=view.tree_state.lifecycle_state.value, profile=view.profile)
         else:
             payload = JsonRender.status(cgshome=str(view.workspace), use_case=view.use_case, cgitsync_branch=view.branch_label, lifecycle_state=view.tree_state.lifecycle_state.value, is_ready=view.tree_state.is_ready, registry_complete=view.tree_state.registry_complete, rows=view.rows, counts=view.counts, warnings=view.incoherent, profile=view.profile, crypt=view.crypt)
+        if view.data:  # only a tree holding data has the field, so any other payload is what it was
+            for repository, state in zip(payload["repositories"], view.data, strict=True):
+                repository["data"] = state
         payload["branch_findings"] = [finding.to_record() for finding in self._findings()]
         return JsonRender.dumps(OperatingSpace(self.client.get_dependency_registry()).stamp(payload))
 
@@ -214,7 +220,7 @@ class Reporting:
                 f"unmeasured={counts.unmeasured} recorded_mismatch={counts.recorded_mismatch} errors={counts.errors}"
             )
         ]
-        lines.append(with_crypt_column(_render_status_table(rows), view.crypt))
+        lines.append(with_data_column(with_crypt_column(_render_status_table(rows), view.crypt), view.data))
         incoherent = view.incoherent
         if incoherent:
             lines.append(
@@ -227,6 +233,8 @@ class Reporting:
             lines.append(SCOPE_LEGEND)
         if any(view.crypt):
             lines.append(CRYPT_LEGEND)
+        if view.data:
+            lines.append(DATA_LEGEND)
         if counts.unmeasured:
             lines.append(SYNC_LEGEND)
         if counts.recorded_mismatch:

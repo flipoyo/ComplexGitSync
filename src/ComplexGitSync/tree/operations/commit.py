@@ -2,7 +2,7 @@
 
 Ring: 2
 Contract: Stage and commit changes across the tree, leaf-first.
-Imports: address_guard, git_repo, git_tree, orchestre, outcome, preflight
+Imports: address_guard, data_update, git_repo, git_tree, orchestre, outcome, preflight
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from ...orchestre import GitRunner
 
 from .address_guard import AddressGuard
+from .data_update import DataUpdate
 from .encryption_guard import EncryptionGuard
 from .outcome import RepoOutcome
 from .preflight import Preflight
@@ -39,6 +40,7 @@ class CommitOperation:
         *,
         paths: Sequence[str | Path] | None = None,
         scope: RepoScope = RepoScope.PROJECT,
+        data: DataUpdate | None = None,
     ) -> tuple[RepoOutcome, ...]:
         """Stage changes across the tree, leaf-first.
 
@@ -53,6 +55,10 @@ class CommitOperation:
         tree raises :exc:`~.errors.GitSyncError` immediately, before anything
         is staged.
 
+        With *data*, the tracked outputs named, or with no path every changed
+        one, are updated first, and a path whose bytes the data backend manages
+        stages its pointer instead (:class:`~.data_update.DataUpdate`).
+
         Returns one :class:`RepoOutcome` per repository staged or visited, so a
         caller can report which repositories had nothing to stage instead of
         leaving the user to guess.
@@ -61,6 +67,7 @@ class CommitOperation:
 
         outcomes: list[RepoOutcome] = []
         if paths is None:
+            notes = data.update_tree(tree, scope=scope) if data is not None else {}
             for repo in iter_tree_leaf_first(tree, scope):
                 pending = len(git_runner.status_porcelain(repo.absolute_path))
                 git_runner.stage_all(repo.absolute_path)
@@ -68,19 +75,26 @@ class CommitOperation:
                     RepoOutcome(
                         name=repo.name,
                         acted=pending > 0,
-                        detail=(
-                            f"staged {pending} change(s)" if pending else "nothing to stage"
-                        ),
+                        detail="; ".join((
+                            f"staged {pending} change(s)" if pending else "nothing to stage",
+                            *notes.get(repo.repo_id, ()),
+                        )),
                     )
                 )
         else:
             resolved = [resolve_repo_for_path(tree, path) for path in paths]
+            notes = {}
+            if data is not None:
+                resolved, notes = data.update_paths(resolved)
             staged_by_repo: dict[str, list[str]] = {}
+            ids: dict[str, str] = {}
             for repo, relative_path in resolved:
                 git_runner.stage_path(repo.absolute_path, relative_path)
                 staged_by_repo.setdefault(repo.name, []).append(relative_path)
+                ids[repo.name] = repo.repo_id
             outcomes.extend(
-                RepoOutcome(name=name, acted=True, detail=f"staged {' '.join(staged)}")
+                RepoOutcome(name=name, acted=True, detail="; ".join(
+                    (f"staged {' '.join(staged)}", *notes.get(ids[name], ()))))
                 for name, staged in staged_by_repo.items()
             )
 

@@ -2724,7 +2724,7 @@ def test_client_add_delegates_to_operating_space_add(tmp_path, monkeypatch):
     client, runner = _make_client_with_ready_registry(tmp_path)
     captured_call: dict[str, object] = {}
 
-    def _spy_add(self, git_runner, *, tree=None, paths=None, scope=None):
+    def _spy_add(self, git_runner, *, tree=None, paths=None, scope=None, data=None):
         captured_call["git_runner"] = git_runner
         captured_call["tree"] = self.tree
 
@@ -2740,7 +2740,7 @@ def test_client_add_forwards_paths_to_operating_space_add(tmp_path, monkeypatch)
     client, runner = _make_client_with_ready_registry(tmp_path)
     captured_call: dict[str, object] = {}
 
-    def _spy_add(self, git_runner, *, tree=None, paths=None, scope=None):
+    def _spy_add(self, git_runner, *, tree=None, paths=None, scope=None, data=None):
         captured_call["paths"] = paths
 
     monkeypatch.setattr(OperatingSpace, "add", _spy_add)
@@ -2754,7 +2754,7 @@ def test_client_push_delegates_to_operating_space_push(tmp_path, monkeypatch):
     client, runner = _make_client_with_ready_registry(tmp_path)
     captured_call: dict[str, object] = {}
 
-    def _spy_push(self, git_runner, *, tree=None, force_access_protocol=None, scope=None):
+    def _spy_push(self, git_runner, *, tree=None, force_access_protocol=None, scope=None, data=None):
         captured_call["git_runner"] = git_runner
         captured_call["tree"] = self.tree
 
@@ -2792,7 +2792,8 @@ def test_client_freeze_release_delegates_to_operating_space_freeze(tmp_path, mon
     captured_call: dict[str, object] = {}
 
     def _spy_freeze(
-        self, git_runner, tag_name, *, message=None, stage_all=True, tree=None, scope=None, root_tag_message=None
+        self, git_runner, tag_name, *, message=None, stage_all=True, tree=None, scope=None, root_tag_message=None,
+        unpushed=frozenset(),
     ):
         captured_call["root_tag_message"] = root_tag_message
         captured_call["git_runner"] = git_runner

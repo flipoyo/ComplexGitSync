@@ -59,8 +59,8 @@ jobs:
       - uses: prefix-dev/setup-pixi@v0.8.1
         with:
           environments: dvc
-      - name: The tests marked dvc
-        run: pixi run -e dvc python -m pytest -m dvc
+      - name: The tests marked dvc (the roundtrip scenario is run on demand, DataRoundTrip RD6)
+        run: pixi run -e dvc python -m pytest -m "dvc and not roundtrip"
 
   versioning:
     # Verifies, never decides: a commit that moves __build__ must also raise

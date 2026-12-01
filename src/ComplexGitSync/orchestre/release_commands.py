@@ -5,7 +5,7 @@ Contract: name a release ``<project-name>-<suffix>``, freeze it across the
     tree with the root's annotated tag carrying the project-scope State, list
     the project's releases from the ledger and the root's tags, and put a
     tree back at one, in place or in a new workspace.
-Imports: __build__, __version__, client, errors, git_repo, git_tree, git_tree_branch, gts_document, tree, operations, version_scheme, registry
+Imports: __build__, __version__, client, data_command, errors, git_repo, git_tree, git_tree_branch, gts_document, tree, operations, version_scheme, registry
 
 **Where a release lives** (ReleaseCommand D1, D2). The ledger is the
 release register and holds the full State, but a USER tree's ledger never
@@ -34,6 +34,7 @@ from .. import __build__, __version__
 from ..errors import GitSyncError
 from ..git_repo.git_repo import AccessProtocol, RefKind, RepoScope
 from ..git_repo.same_name_remote import SameNameRemote
+from ..tree.data_command import DataCommand
 from ..tree.git_tree import ROOT_REPO_ID, WorkingGitTree
 from ..tree.git_tree_branch import tree_project_name
 from ..tree.gts_document import GtsDocument
@@ -114,6 +115,13 @@ class ReleaseCommands:
     ) -> WorkingGitTree:
         """Release the tree: ``add → commit → pull → push → freeze``, tagged ``<project>-<suffix>``.
 
+        A tree holding data is first checked: no data may differ from its
+        pointer, and every data remote must be usable. Its ``add`` never
+        records data. After the pull, every commit the release will hold is
+        made, then each output's data is published and every data repository
+        verified, all before any Git push or tag (DataRoundTrip RD8). A failure
+        there keeps the local commits and tags, pushes and records no release.
+
         The pull is skipped when the root's branch names no upstream and the
         remote holds no branch of its name, since there is nothing to pull. ``force_access_protocol`` reaches the
         pull and push steps (see :meth:`ComplexGitSyncClient.push`); the
@@ -131,13 +139,21 @@ class ReleaseCommands:
         tag = plan["tag"]
         self._refuse_taken(tag, plan["source"])
         self.client._log_event("freeze_release_workflow_start", release_name=tag, stage_all=stage_all)
-        self.client.add()
+        data = self.client._data_commands
+        holds_data = data.holds_data()
+        if holds_data:
+            data.before_freeze()
+            self.client._tree_commands.add(update_data=False)
+        else:
+            self.client.add()
         self.client.commit(commit_message, stage_all=False)
         root_entry = self._root()
         if self.client.git_runner.upstream_configured(root_entry.absolute_path) or SameNameRemote(self.client.git_runner).ref(root_entry.absolute_path):
             self.client.pull(self.client.source_path, force_access_protocol=force_access_protocol)
         else:
             self.client._log_event("freeze_release_pull_skipped", reason="current branch has no upstream and the remote holds no branch of its name — nothing to pull", absolute_path=root_entry.absolute_path)
+        # asked again: the pull may have brought the tree's first data declaration
+        unpushed = data.settle_freeze(tag, commit_message, stage_all=stage_all) if data.holds_data() else frozenset()
         self.client.push(force_access_protocol=force_access_protocol)
         release = [("semver", __version__), ("git_tag", tag), ("artefact:src", __build__), ("project", plan["project"])]
         if plan["version"]:
@@ -155,6 +171,7 @@ class ReleaseCommands:
             stage_all=stage_all,
             release=tuple(release),
             root_tag_message=lambda: self._annotation(tag, plan, commit_message),
+            **({"unpushed": unpushed} if unpushed else {}),
         )
         self.client._log_event("freeze_release_workflow_end", release_name=tag)
         return registry
@@ -280,7 +297,7 @@ class ReleaseCommands:
             if workspace:
                 return self.client.bootstrap(state_path, workspace, cgs_path=cgs_path, force_access_protocol=force_access_protocol)
             self.client._forced_access_protocol = AccessProtocol(force_access_protocol) if force_access_protocol else None
-            return self._load_in_place(f"State {name[:12]}", state_path)
+            return self._load_in_place(f"State {name[:12]}", state_path, restore=name)
         if row is None:
             raise GitSyncError(f"No release {project}-{name} (or {name}) in this project; 'cgitsync release list' shows them.")
         if not row["loadable"]:
@@ -289,7 +306,7 @@ class ReleaseCommands:
         if workspace:
             return self.client.bootstrap(state_path, workspace, cgs_path=cgs_path, force_access_protocol=force_access_protocol)
         self.client._forced_access_protocol = AccessProtocol(force_access_protocol) if force_access_protocol else None
-        return self._load_in_place(row["tag"], state_path)
+        return self._load_in_place(row["tag"], state_path, restore=row["tag"])
 
     @staticmethod
     def _is_state_hash(name: str) -> bool:
@@ -342,7 +359,7 @@ class ReleaseCommands:
         document = GtsDocument.from_dict(state)
         return MemoryStates(cgitsync_dir).write(document.ensure_snapshot_hash(), document.to_toml)
 
-    def _load_in_place(self, tag: str, state_path: Path) -> WorkingGitTree:
+    def _load_in_place(self, tag: str, state_path: Path, *, restore: str) -> WorkingGitTree:
         """Detach every recorded repository at its commit, cloning any the tree lacks; all of them or none.
 
         The memory (everything under the root's ``.cgitsync/``) stays on its
@@ -351,6 +368,8 @@ class ReleaseCommands:
         release does not record is left alone and named. A repository Git
         cannot move puts back every one already moved before the refusal; one
         this load cloned stays, named, since a fresh clone holds nothing to lose.
+        The data of the recorded revisions is fetched last; when it cannot be,
+        the load raises ``DataNotReadyError``, which says to load *restore* again.
         """
         registry = self.client.get_dependency_registry()
         runner = self.client.git_runner
@@ -392,8 +411,10 @@ class ReleaseCommands:
             repo = by_name[name]
             on_tag = runner.tag_exists(repo.absolute_path, tag)
             BranchOperation.refresh_repo_after_checkout(repo, tag if on_tag else sha, RefKind.TAG if on_tag else RefKind.DETACHED, runner)
+        self.client._data_commands.adopt_declarations(document, named)
         registry.recompute_tree_state()
         self.client.last_release_load = ReleaseLoad(tag, previous_branch, tuple(cloned), left_alone)
         self.client.write_gts_snapshot(command_origin="release_load")
         self.client._log_tree_transition(previous_state, registry.lifecycle_state, reason="release_load")
+        self.client._data_commands.fetch(DataCommand.RELEASE_LOAD, restore=restore, names=named)
         return registry

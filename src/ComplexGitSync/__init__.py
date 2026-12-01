@@ -1,6 +1,6 @@
 """ComplexGitSync package: deterministic distributed workspace synchronization over Git trees."""
 
-__version__ = "8.17.1"
+__version__ = "8.18.1"
 
 #: The build counter: bumped by `pixi run bump-build` on every change to
 #: `src/`, independently of `__version__`. See .agent/.local/.dev/Versioning.md
@@ -8,13 +8,14 @@ __version__ = "8.17.1"
 #: says which build produced a given ledger entry. Carried over unchanged from the
 #: pre-SemVer `YYYY.XX` counter, not reset, when SemVer was cut over at
 #: `__version__` 3.0.0.
-__build__ = "0004.56"
+__build__ = "0004.59"
 
 # --- Tier 1 — Public Errors (errors.py) ---
 # --- Cross-cutting document definitions ---
 from .errors import (
     ComplexGitSyncError,
     ConfigValidationError,
+    DataNotReadyError,
     GitSyncError,
     NestedConfigDiscoveryError,
     TreeNotReadyError,
@@ -91,6 +92,7 @@ __all__ = [
     # errors.py
     "ComplexGitSyncError",
     "ConfigValidationError",
+    "DataNotReadyError",
     "GitSyncError",
     "MasterConfig",
     "NestedConfigDiscoveryError",

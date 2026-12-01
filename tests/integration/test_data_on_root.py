@@ -11,6 +11,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+from support.fake_data_backend import FakeDataBackend
+
 from ComplexGitSync.git_repo.data_spec import DataSpec
 from ComplexGitSync.merkle import MerkleRoot
 from ComplexGitSync.orchestre import ComplexGitSyncClient
@@ -62,18 +64,23 @@ def test_an_old_state_carries_its_gap_on_until_pull_reads_the_cgs_again(tmp_path
     monkeypatch.chdir(root)
     assert discover_cgshome() == root.resolve()
 
-    old_build = ComplexGitSyncClient()
+    def client() -> ComplexGitSyncClient:
+        made = ComplexGitSyncClient()  # a pull fetches data now; the fake stands for a DVC that has it
+        made.orchestre.data_manager.register("dvc", FakeDataBackend)
+        return made
+
+    old_build = client()
     old_build.pull(root / "demo.cgs")
     old_build.get_dependency_registry().get("root").data = None  # what 8.14.1 to 8.16.2 did when loading the .cgs
     old_state = Path(old_build.write_gts_snapshot(command_origin="snapshot"))
     old_document = GtsDocument.from_toml(old_state)
     assert old_document.integrity_schema == MerkleRoot.SCHEMA and old_document.integrity_mismatches() == []
 
-    from_gts = ComplexGitSyncClient()
+    from_gts = client()
     from_gts.pull(old_state)
     assert _root_data(from_gts) == (MerkleRoot.SCHEMA, None)
 
-    from_cgs = ComplexGitSyncClient()
+    from_cgs = client()
     from_cgs.pull(root / "demo.cgs")
     assert _root_data(from_cgs) == (MerkleRoot.DATA_SCHEMA, DataSpec("dvc"))
     assert GtsDocument.from_toml(old_state).snapshot_hash == old_document.snapshot_hash  # the old State keeps its name

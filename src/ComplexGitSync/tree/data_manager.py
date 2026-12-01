@@ -106,15 +106,39 @@ class DataManager:
         if name not in self._touched:
             self._touched.append(name)
         backend = self.backend_for(repo)
-        if backend is None:
-            answer = DataResult(DataStatus.UNSUPPORTED, diagnostics=(
-                f"the {name} backend is not available in this build; nothing was run",))
-        else:
-            answer = self._run(backend, command, phase, repo, context)
+        answer = self._no_backend(name) if backend is None else self._run(backend, command, phase, repo, context)
+        return self._stamp(answer, command, phase, repo)
+
+    @staticmethod
+    def _no_backend(name: str) -> DataResult:
+        return DataResult(DataStatus.UNSUPPORTED, diagnostics=(
+            f"the {name} backend is not available in this build; nothing was run",))
+
+    def _stamp(self, answer: DataResult, command: DataCommand, phase: DataPhase, repo: GitRepo) -> DataResult:
+        """*answer*, naming the backend, repository, command and phase, with its diagnostics scrubbed."""
         # a WorkingRepo (what a tree holds) names itself by repo_id; a bare GitRepo by its repository name
         label = getattr(repo, "repo_id", "") or getattr(repo, "name", "") or repo.repo_name or repo.project_name
-        return replace(answer, backend=name, repo=label, operation=command.value, step=phase.value,
+        return replace(answer, backend=repo.data.backend, repo=label, operation=command.value, step=phase.value,
                        diagnostics=tuple(self._scrub(line) for line in answer.diagnostics))
+
+    def plan(self, command: DataCommand, repo: GitRepo, context: DataContext) -> DataResult | None:
+        """What *command* (``add`` or ``rm``) would do in *repo*, with its ``plan``; only the planning method runs.
+
+        A caller asks it for every repository before the first ``prepare_staging``,
+        so a refused path stops the command before anything is written.
+        """
+        if repo.data is None:
+            return None
+        backend = self.backend_for(repo)
+        if backend is None:
+            answer = self._no_backend(repo.data.backend)
+        else:
+            try:
+                planned = backend.plan_remove if command is DataCommand.RM else backend.plan_add
+                answer = DataResult(DataStatus.READY, plan=planned(repo, context.paths))
+            except Exception as exc:  # one repository's failure is its answer, never a traceback
+                answer = DataResult(DataStatus.FAILED, diagnostics=(f"{type(exc).__name__}: {exc}",))
+        return self._stamp(answer, command, DataPhase.PREPARE_STAGING, repo)
 
     def dispatch_all(
         self, command: DataCommand, repos: Iterable[GitRepo], context: DataContext | None = None, *,

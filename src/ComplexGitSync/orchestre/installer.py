@@ -307,6 +307,8 @@ class Installer:
         root_entry = self.client.registry.get(ROOT_REPO_ID)
         self.client._attach_existing_root(root_entry, project_root)
 
+        self.client._data_commands.before_change(DataCommand.INITIALISE)
+
         # Root is already checked out at CGSHOME; initialise clones only the
         # dependencies declared by the .cgs.
         self._clone_pending(sync_stack={project_root})
@@ -480,7 +482,9 @@ class Installer:
             tree = self.client.clone_cgs(
                 source_path, target_dir=target_dir, force_access_protocol=force_access_protocol
             )
-        self.client._data_commands.check_remotes(DataCommand.BOOTSTRAP)
+        restore = (self.client._data_commands.keep_restored_state(source_path, target_dir)
+                   if source_path.suffix == ".gts" else None)
+        self.client._data_commands.check_remotes(DataCommand.BOOTSTRAP, restore=restore)
         return tree
 
     def _clone_gts(
@@ -829,6 +833,7 @@ class Installer:
         registry = self.client.load_cgs(
             resolved_path, discover_nested=True, project_root=established_root
         )
+        self.client._data_commands.before_change(DataCommand.PULL)
         protocol = AccessProtocol(force_access_protocol) if force_access_protocol else None
         try:
             self.client.orchestre.git_tree.git.pull(self.client.git_runner, force_access_protocol=protocol)
@@ -848,6 +853,7 @@ class Installer:
         self.client._log_tree_transition(previous_tree_state, registry.lifecycle_state, reason="restart")
         self.client._log_event("restart_end", config_path=resolved_path)
         self.client._warn_environment_drift()
+        self.client._data_commands.fetch(DataCommand.PULL)
         return registry
 
 

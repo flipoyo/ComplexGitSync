@@ -1,5 +1,39 @@
 # Changelog
 
+## 8.18.1 - 2026-12-01
+
+8.18.0 was never released; its work is this entry.
+
+- **`push`, `pull`, `status`, `add`, the installs and the releases now run DVC** for every repository that declares
+  `data`, in the `dvc` Pixi environment. A Git-only tree is unchanged. Only the first `dvc add` of a new output is
+  typed by hand. See *A tree with DVC data* in the user guide.
+- `push` publishes each output's data, and checks the remote holds it, before its Git refs; it never publishes an
+  input (private and not writable). Only the data of the checked-out commit is published; `tag` runs no data step.
+  It refuses, before any repository moves, a pointer naming data that neither the clone nor the remote holds.
+- **Changed data is never missed.** Before `push` or `release freeze` writes anything, every data repository is
+  asked what differs from its pointers, a fetched file deleted by hand included. `push` warns for an output and refuses for an input; a freeze refuses both.
+  A check that cannot run is never counted as clean.
+- `release freeze` checks the data and its remotes first, never records data itself, and publishes and verifies the
+  data of its final commits before any Git push or tag. A failure there keeps the local commits and releases nothing.
+- `add` updates the tracked outputs that changed (`dvc add`) and stages their pointers. It never tracks a new file,
+  never touches an input, and refuses a pipeline output.
+- `bootstrap` and `initialise` fetch the data after Git, and their `data:` line says whether it is present. An
+  install from a `.cgs` still finishes whatever the data says.
+- **New failure.** `pull`, `release load` and `bootstrap` from a `.gts` exit `1` with `NOT_READY` when some data
+  cannot be fetched, naming the command to run next; Git is not rolled back. This includes running them without DVC
+  on a tree that declares data.
+- `status` has a `DATA` column, and `--json` a `data` field, in a tree holding data. `view-tree` marks `[DVC]`.
+- Data changes are read from `dvc data status`: `dvc status` reports a changed file whose old cached copy is gone
+  only as "not in cache". Data never fetched is now `NOT_MATERIALIZED`, and a pipeline whose code changed with its
+  outputs untouched is `READY`.
+- `release load` fetches the data the restored State declares, whatever the loaded tree declared.
+- Asking a data remote what it lacks now has the time limit of a transfer, six hours, not 120 seconds.
+- For Python callers: `DataNotReadyError` (a `GitSyncError`); `DataManager.plan()`; `DataPlan` gains `owned`,
+  `metadata` and `refused`. `push` and `release freeze` run the `inspect` phase, and a freeze runs no
+  `pre_git_commit`.
+- The end-to-end DVC scenario is marked `roundtrip` and is run on demand, not in CI:
+  `pixi run -e dvc python -m pytest -m roundtrip`.
+
 ## 8.17.1 - 2026-12-01
 
 8.17.0 was never released; its work is this entry.

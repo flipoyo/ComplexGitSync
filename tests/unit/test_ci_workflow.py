@@ -21,7 +21,7 @@ def test_every_test_path_ci_names_exists():
 
 
 def test_every_marker_ci_selects_collects_a_test():
-    markers = set(re.findall(r"pytest\s+-m\s+(\w+)", CI))
+    markers = set(re.findall(r"pytest\s+-m\s+\"?(\w+)", CI))  # the first marker of a quoted expression too
     marked = {
         marker: [
             path for path in (ROOT / "tests").rglob("test_*.py")

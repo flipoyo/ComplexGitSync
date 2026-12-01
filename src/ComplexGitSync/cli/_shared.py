@@ -20,7 +20,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from ..errors import GitSyncError
+from ..errors import DataNotReadyError, GitSyncError
 from ..git_repo.git_repo import RepoScope
 from ..orchestre import (
     ComplexGitSyncClient,
@@ -220,7 +220,7 @@ def _run_with_logging(
                 active_client.run_logger.ensure_log_file(logs_dir)
             if active_client.run_logger.log_path is not None:
                 print(f"log_file={active_client.run_logger.log_path}")
-        if command_name == "pull":
+        if command_name == "pull" and not isinstance(exc, DataNotReadyError):
             # `pull --force` is a hard reset to the remote's tip — safe for a
             # repository whose content is prose, but it discards local-only
             # commits outright for one whose content is not (the archived

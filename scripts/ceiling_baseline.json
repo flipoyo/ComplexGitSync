@@ -2,7 +2,7 @@
   "modules": {
     "__init__.py": {
       "internal_imports": 57,
-      "loc": 131,
+      "loc": 132,
       "public_symbols": 0
     },
     "__main__.py": {
@@ -82,7 +82,7 @@
     },
     "cli/release_command.py": {
       "internal_imports": 11,
-      "loc": 119,
+      "loc": 122,
       "public_symbols": 3
     },
     "cli/suggest.py": {
@@ -92,8 +92,8 @@
     },
     "errors.py": {
       "internal_imports": 0,
-      "loc": 44,
-      "public_symbols": 7
+      "loc": 52,
+      "public_symbols": 8
     },
     "git_repo/clone_guard.py": {
       "internal_imports": 2,
@@ -207,7 +207,7 @@
     },
     "operating_space/operating_space.py": {
       "internal_imports": 30,
-      "loc": 265,
+      "loc": 281,
       "public_symbols": 1
     },
     "orchestre/__init__.py": {
@@ -222,7 +222,7 @@
     },
     "orchestre/client.py": {
       "internal_imports": 69,
-      "loc": 1427,
+      "loc": 1429,
       "public_symbols": 1
     },
     "orchestre/command_run_logger.py": {
@@ -262,7 +262,7 @@
     },
     "orchestre/installer.py": {
       "internal_imports": 25,
-      "loc": 748,
+      "loc": 753,
       "public_symbols": 1
     },
     "orchestre/memory_chapters.py": {
@@ -292,17 +292,17 @@
     },
     "orchestre/release_commands.py": {
       "internal_imports": 20,
-      "loc": 345,
+      "loc": 364,
       "public_symbols": 2
     },
     "orchestre/reporting.py": {
       "internal_imports": 32,
-      "loc": 297,
+      "loc": 304,
       "public_symbols": 1
     },
     "orchestre/reports.py": {
       "internal_imports": 4,
-      "loc": 155,
+      "loc": 156,
       "public_symbols": 4
     },
     "orchestre/runtime_state_store.py": {
@@ -312,13 +312,13 @@
     },
     "orchestre/tree_commands.py": {
       "internal_imports": 38,
-      "loc": 1075,
+      "loc": 1087,
       "public_symbols": 1
     },
     "status_render.py": {
       "internal_imports": 2,
-      "loc": 255,
-      "public_symbols": 12
+      "loc": 281,
+      "public_symbols": 14
     },
     "tree/autofix/__init__.py": {
       "internal_imports": 4,
@@ -377,12 +377,12 @@
     },
     "tree/data_manager.py": {
       "internal_imports": 8,
-      "loc": 152,
+      "loc": 172,
       "public_symbols": 2
     },
     "tree/data_result.py": {
       "internal_imports": 0,
-      "loc": 54,
+      "loc": 57,
       "public_symbols": 3
     },
     "tree/discovery.py": {
@@ -492,8 +492,8 @@
     },
     "tree/operations/__init__.py": {
       "internal_imports": 22,
-      "loc": 130,
-      "public_symbols": 24
+      "loc": 140,
+      "public_symbols": 25
     },
     "tree/operations/ancestors.py": {
       "internal_imports": 12,
@@ -507,7 +507,7 @@
     },
     "tree/operations/commit.py": {
       "internal_imports": 7,
-      "loc": 134,
+      "loc": 147,
       "public_symbols": 1
     },
     "tree/operations/fetch.py": {
@@ -537,7 +537,7 @@
     },
     "tree/operations/push.py": {
       "internal_imports": 12,
-      "loc": 228,
+      "loc": 295,
       "public_symbols": 1
     },
     "tree/operations/removal.py": {

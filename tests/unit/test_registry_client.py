@@ -737,7 +737,7 @@ def test_client_git_binds_provided_registry(monkeypatch):
     registry = WorkingGitTree()
     captured: dict[str, object] = {}
 
-    def _spy_add(self, git_runner, *, tree=None, paths=None, scope=None):
+    def _spy_add(self, git_runner, *, tree=None, paths=None, scope=None, data=None):
         captured["bound_tree"] = self.tree
         captured["tree_arg"] = tree
 
@@ -1135,7 +1135,7 @@ def test_protocol_switch_hint_is_none_for_an_unrelated_failure():
 def test_push_wraps_matching_failure_with_protocol_hint(monkeypatch, tmp_path):
     client = _client_with_root_registry(tmp_path)
 
-    def _raise(self, git_runner, *, tree=None, force_access_protocol=None, scope=None):
+    def _raise(self, git_runner, *, tree=None, force_access_protocol=None, scope=None, data=None):
         raise GitSyncError("git push origin main: Permission denied (publickey).")
 
     monkeypatch.setattr(OperatingSpace, "push", _raise)
@@ -1148,7 +1148,7 @@ def test_push_wraps_matching_failure_with_protocol_hint(monkeypatch, tmp_path):
 def test_push_leaves_unrelated_failure_unwrapped(monkeypatch, tmp_path):
     client = _client_with_root_registry(tmp_path)
 
-    def _raise(self, git_runner, *, tree=None, force_access_protocol=None, scope=None):
+    def _raise(self, git_runner, *, tree=None, force_access_protocol=None, scope=None, data=None):
         raise GitSyncError("fatal: repository 'x' does not exist")
 
     monkeypatch.setattr(OperatingSpace, "push", _raise)
@@ -1200,6 +1200,8 @@ def test_client_pull_gts_resynchronizes_loaded_snapshot(monkeypatch):
         captured["recorded_snapshot_path"] = snapshot_path
 
     monkeypatch.setattr(client, "load_gts", _fake_load_gts)
+    monkeypatch.setattr(client._data_commands, "before_change", lambda command: None)
+    monkeypatch.setattr(client._data_commands, "fetch", lambda command, **kwargs: ())
     client.orchestre.git_tree.git = _FakeGitCommands()
     monkeypatch.setattr(client, "write_gts_snapshot", _fake_write_gts_snapshot)
     monkeypatch.setattr(client.state_store, "record_snapshot", _fake_record_snapshot)
