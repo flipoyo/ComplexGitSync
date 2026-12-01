@@ -2,7 +2,7 @@
 
 Ring: 3
 Contract: Load, validate and snapshot the `.cgs`/`.gts` documents a tree is built from.
-Imports: cgs_format, client, command_run_logger, git_tree, git_tree_branch, gts_document, memory, memory_facts, paths, registry
+Imports: cgs_format, client, command_run_logger, git_tree, network_address, git_tree_branch, gts_document, memory, memory_facts, paths, registry
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ..git_repo.network_address import NetworkAddress
 from ..tree.cgs_format import CgsDocument
 from .anonymous_install import AnonymousInstall
 
@@ -374,7 +375,9 @@ class DocumentLoader:
             pending_seq = PendingMemory(cgitsync_dir).next_ledger_seq()
             written: list[Any] = []
             if commits:
-                rows = [replace(record, entry=pending_seq) for record in commits]
+                # A commit message is free text: a server address in it is not recorded (DvcBackend S3).
+                rows = [replace(record, entry=pending_seq, message=NetworkAddress.redact(record.message))
+                        for record in commits]
                 CommitLog(cgitsync_dir).append_commits(canonical_state_hash, rows)
                 written.extend(rows)
             # Publications go into the logs of the States whose commits they

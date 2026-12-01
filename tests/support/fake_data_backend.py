@@ -19,7 +19,7 @@ from typing import Any
 from ComplexGitSync.tree.data_result import DataPlan, DataResult, DataStatus
 
 #: The phases that may write, and so leave a file in ``scratch``.
-WRITING = ("prepare_staging", "pre_git_commit", "materialize", "publish")
+WRITING = ("prepare_staging", "pre_git_commit", "configure", "materialize", "publish")
 
 
 @dataclass
@@ -46,8 +46,8 @@ class FakeDataBackend:
             (self.scratch / f"{method}-{label.replace(':', '_').replace('/', '_')}").write_text("written")
         return DataResult(self.states.get(method, self.state), retry_safe=True, diagnostics=self.diagnostics)
 
-    def inspect(self, repo, *, offline):
-        return self._answer("inspect", repo, offline=offline)
+    def inspect(self, repo, *, offline, read_only=False):
+        return self._answer("inspect", repo, offline=offline, **({"read_only": True} if read_only else {}))
 
     def plan_add(self, repo, paths):
         self.calls.append(("plan_add", getattr(repo, "repo_id", ""), {"paths": paths}))
@@ -65,6 +65,9 @@ class FakeDataBackend:
 
     def pre_git_change(self, repo, *, destructive):
         return self._answer("pre_git_change", repo, destructive=destructive)
+
+    def configure(self, repo):
+        return self._answer("configure", repo)
 
     def materialize(self, repo, *, allow_network):
         return self._answer("materialize", repo, allow_network=allow_network)

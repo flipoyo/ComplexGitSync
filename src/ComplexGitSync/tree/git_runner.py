@@ -1,6 +1,6 @@
 """git_runner — the GitRunner cgitsync uses: the ``git_repo`` runner, wired to this package.
 
-Ring: 2 (no subprocess of its own; the runner it builds is the sole `subprocess` module's)
+Ring: 2 (no subprocess of its own; the runner it builds is the `git_repo` one, which holds the `subprocess`)
 Contract: the ``git_repo`` runner with its two injected arguments filled in —
     failures raise ``GitSyncError``, the one error every caller catches, and a
     probe's throwaway directory comes from the clock seam. ``git_repo/`` cannot

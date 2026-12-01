@@ -10,7 +10,7 @@ Contract: own the ``SelfHistoryRecord`` shape and its atomic, content-addressed
     gitignored directory today; folding it into a repository of its own is
     a separate work package (AgentReport ticket, WP2) this module does not
     assume has landed.
-Imports: conformity, merkle, repository, states
+Imports: conformity, merkle, network_address, repository, states
 
 See ``.agent/.local/.dev/DevTickets/archive/20260924_AgentReport_DevPlanTicket.md``
 §1 for the record's field-by-field rationale (this module implements WP1
@@ -29,6 +29,7 @@ from pathlib import Path
 
 import tomli_w
 
+from ...git_repo.network_address import NetworkAddress
 from ...merkle import MerkleRoot
 from .conformity import ConformityScore
 from .repository import MEMORY_SUBDIR_NAME
@@ -193,8 +194,11 @@ class SelfHistoryRecord:
         """Atomically persist *self* under the name of its own digest."""
         digest = self.digest()
         destination = SelfHistoryRecord.path_in(base_dir, digest)
+        text = tomli_w.dumps(self.to_dict())
+        if kind := NetworkAddress.problem(text):  # the memory records no server address (DvcBackend S3)
+            raise ValueError(f"a self-history record holds {kind}: name the server by its alias instead")
         destination.parent.mkdir(parents=True, exist_ok=True)
-        content = tomli_w.dumps(self.to_dict()).encode("utf-8")
+        content = text.encode("utf-8")
         if destination.is_file():
             if destination.read_bytes() != content:
                 raise ValueError(f"self-history record digest collision at {destination}")

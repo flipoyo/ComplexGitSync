@@ -2,7 +2,7 @@
 
 Ring: 2
 Contract: Stage and commit changes across the tree, leaf-first.
-Imports: git_repo, git_tree, orchestre, outcome, preflight
+Imports: address_guard, git_repo, git_tree, orchestre, outcome, preflight
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from ..git_tree import (
 if TYPE_CHECKING:
     from ...orchestre import GitRunner
 
+from .address_guard import AddressGuard
 from .encryption_guard import EncryptionGuard
 from .outcome import RepoOutcome
 from .preflight import Preflight
@@ -128,6 +129,7 @@ class CommitOperation:
         # should be encrypted but is not can be seen, and one refusal leaves
         # every repository uncommitted (EncryptedRepos E1).
         EncryptionGuard.assert_encrypted(tree, git_runner, operation_name="commit", scope=scope)
+        AddressGuard.assert_no_address(tree, git_runner, operation_name="commit", scope=scope)
 
         outcomes: list[RepoOutcome] = []
         for repo in repos:

@@ -2,7 +2,7 @@
 
 Ring: 2
 Contract: Push, tag and release across the tree, leaf-first.
-Imports: errors, git_repo, git_tree, orchestre, outcome, partial_failure, preflight, restart
+Imports: address_guard, errors, git_repo, git_tree, orchestre, outcome, partial_failure, preflight, restart
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from ..git_tree import (
 if TYPE_CHECKING:
     from ...orchestre import GitRunner
 
+from .address_guard import AddressGuard
 from .encryption_guard import EncryptionGuard
 from .outcome import RepoOutcome
 from .partial_failure import TreeSweep
@@ -73,11 +74,11 @@ class PushOperation:
             scope=scope,
         )
         EncryptionGuard.assert_encrypted(tree, git_runner, operation_name="push", scope=scope)
-
         # Every repository's branch is decided before any is pushed, so a
         # refusal leaves the whole tree unpushed.
         repos = list(iter_tree_leaf_first(tree, scope))
         refs = {repo.repo_id: PushOperation._branch_to_push(repo, git_runner) for repo in repos}
+        AddressGuard.assert_no_address(tree, git_runner, operation_name="push", scope=scope, refs=refs)
 
         def push_one(repo: WorkingRepo) -> RepoOutcome:
             remote = repo.remote_name or "origin"
@@ -169,6 +170,7 @@ class PushOperation:
             # is not tagged, so its state cannot block this.
             scope=scope,
         )
+        AddressGuard.assert_no_address(tree, git_runner, operation_name="tag", scope=scope)  # a tag pushes commits too
         # WRITABLE, not ALL: a tag is created *and pushed* in the same step, and
         # a read-only configuration repo is one this project may not push to.
         # Reproducibility does not suffer -- the .gts snapshot records every
@@ -229,6 +231,7 @@ class PushOperation:
             for repo in iter_tree_leaf_first(tree, scope):
                 git_runner.stage_all(repo.absolute_path)
         EncryptionGuard.assert_encrypted(tree, git_runner, operation_name="freeze_release", scope=scope)
+        AddressGuard.assert_no_address(tree, git_runner, operation_name="freeze_release", scope=scope)
         commit_message = message or f"freeze release {tag_name}"
 
         # The default is WRITABLE for the same reason as tag_tree: this commits,

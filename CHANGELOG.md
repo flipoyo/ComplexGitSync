@@ -1,5 +1,37 @@
 # Changelog
 
+## 8.17.1 - 2026-12-01
+
+8.17.0 was never released; its work is this entry.
+
+- **DVC is now a data backend.** It is an optional Pixi environment, `dvc` (DVC with SSH support, pinned in
+  `pixi.lock`); the default environment installs no DVC, and a Git-only project is unchanged. Without it, a data
+  repository is reported `UNSUPPORTED`. `push`, `pull`, `status` and `release freeze` do not run DVC yet.
+- A data repository can name its server: `data = { backend = "dvc", service = { alias = "store-1", path =
+  "/srv/dvc/forcing" } }`. SSH resolves the alias from your own configuration. At the end of `bootstrap` and
+  `initialise`, cgitsync writes the remote into `.dvc/config.local` when DVC has none (it never changes one), and
+  prints one line per data repository saying whether its remote answers. No answer stops an install. The State records
+  the alias and the path, and its name attests both; a State with `{ backend }` alone keeps its name.
+- A data remote is checked file by file as well as with `dvc status -c`, which alone calls a remote complete when one
+  file of a tracked directory is gone from it. DVC's own messages are never repeated, because they can name a server.
+- **New refusals, with no override.** `commit`, `push`, `tag` and `release freeze` refuse a change that adds a server
+  address (IPv4, IPv6 or a provider reverse DNS name, loopback included; the documentation ranges are allowed) to a
+  `.cgs`, `.gts`, `pixi.toml` or `.dvc/config`, and an `ssh://` remote in `.dvc/config` whose host is not a bare
+  alias. Anything shaped like an address counts, so a four-part version number, a netmask or `0.0.0.0` on an added
+  line is refused too. `push` judges the branch it is about to send, even when another one is checked out. An address
+  already on the remote you push to blocks nothing; one that only another remote holds is still new. When Git cannot
+  list the changes, the command is refused. A file under a git-crypt path is not read by this check.
+- The memory refuses or masks addresses: a State or self-history record that would hold one is refused (so a
+  `gitprovider_url` written as an IP address must become a host name), and in the recorded command line and commit
+  messages it is replaced by `***`. A State is written after Git has acted, so when one is refused the Git change is
+  already made.
+- **Not checked for addresses:** a release tag's message, which carries the commit message and the project's State;
+  the other commands that push (the `branch` commands, `anonymise`, the memory commands, `omniscience register` and
+  `observe`, and `--commit-gitignore`), some of which can carry commits made outside cgitsync; the run logs, which
+  stay on your machine; and environment records.
+- For Python callers: `DataManager.dispatch` and `dispatch_all` now require `phase=`; `DataBackend` gains
+  `configure()` and `inspect(..., read_only=)`; `client.data_reports` holds the install's verdicts.
+
 ## 8.16.3 - 2026-11-30
 
 - The root repository keeps the `data = { backend = "dvc" }` it declares. It was accepted, then dropped without an

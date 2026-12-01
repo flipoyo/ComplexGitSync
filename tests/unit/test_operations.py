@@ -232,7 +232,8 @@ class _FakeGitRunnerForOperations:
 
     # git-crypt probes (EncryptedRepos): a fake repository has no attributes, no filter and no blobs.
     def _query(self, *args, cwd=None):
-        return SimpleNamespace(returncode=1, stdout="", stderr="")
+        # the address check (DvcBackend) reads diffs, and refuses when Git cannot answer: a fake adds no line
+        return SimpleNamespace(returncode=0 if "diff" in args else 1, stdout="", stderr="")
 
     def _query_bytes(self, *args, cwd=None):
         return SimpleNamespace(returncode=1, stdout=b"", stderr=b"")

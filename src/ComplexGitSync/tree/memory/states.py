@@ -7,7 +7,7 @@ Contract: given a ``.cgitsync`` directory and a state hash, format/parse the
     (collision-avoiding, via ``Path.exists()``), and enumerate existing
     state directories/artifacts already on disk (``.gts`` snapshots and
     named files) — no Git, no subprocess, no network.
-Imports: none
+Imports: errors, network_address
 
 Despite the ``MemoryStates`` name, this has **nothing to do with** the deleted Memory SSH-Git transport
 (removed by ``CleanupPass2_DevPlanTicket.md`` D1). This is the general,
@@ -32,6 +32,9 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from ...errors import ConfigValidationError
+from ...git_repo.network_address import NetworkAddress
 
 #: The directory every State is written into, flat: ``state/<hash>.gts``.
 #:
@@ -165,8 +168,27 @@ class MemoryStates:
         """
         destination = self.path(state_hash, suffix)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        MemoryStates.write_atomically(destination, write)
+        MemoryStates.write_atomically(destination, MemoryStates._refusing_addresses(write))
         return destination
+
+    @staticmethod
+    def _refusing_addresses(write: Any) -> Any:
+        """*write*, refusing a State that holds a server address: the memory's last line of defence (DvcBackend S3).
+
+        A State is append-only history in a shared repository. The refusal names
+        the line and its key, never the address.
+        """
+        def checked(temporary: Path) -> None:
+            write(temporary)
+            for number, line in enumerate(temporary.read_text(encoding="utf-8").splitlines(), start=1):
+                if kind := NetworkAddress.problem(line):
+                    key = NetworkAddress.redact(line.partition("=")[0].strip())
+                    raise ConfigValidationError(
+                        f"the memory does not record server addresses: line {number} of this State ({key}) holds "
+                        f"{kind}. Name the server by an SSH alias or a host name instead."
+                    )
+
+        return checked
 
     @staticmethod
     def write_atomically(destination: Path, write: Any) -> None:

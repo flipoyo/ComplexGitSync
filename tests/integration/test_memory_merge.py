@@ -33,7 +33,9 @@ class _Day:
     """A fixed clock: a test that asserts on a date injects it (ClockProtocol)."""
 
     def __init__(self, day: int) -> None:
-        self._instant = datetime(2026, 12, day, tzinfo=UTC)
+        # Far ahead on purpose: the fixture's first entries are dated by the real clock, and a ledger's time
+        # never goes back. A date the calendar can reach makes these tests fail from that day on.
+        self._instant = datetime(2999, 12, day, tzinfo=UTC)
 
     def now(self) -> datetime:
         return self._instant

@@ -3,7 +3,7 @@
 Ring: 0 (pure — a table, no I/O)
 Contract: ``DataCommand`` has one member per command of the data dispatch
     matrix, spelled as the CLI spells it, and says which ``DataPhase`` it runs,
-    in order, and whether it must stay offline. ``DataContext`` carries the
+    in order (a caller names the one it asks for), and whether it must stay offline. ``DataContext`` carries the
     arguments a phase needs. A command is an enum, never a string, so no
     unchecked literal spreads through the modules that dispatch
     (DataBackendContract D4, owner, 2026-11-25).
@@ -27,6 +27,7 @@ class DataPhase(Enum):
     PREPARE_STAGING = "prepare_staging"
     PRE_GIT_COMMIT = "pre_git_commit"
     PRE_GIT_CHANGE = "pre_git_change"
+    CONFIGURE = "configure"
     MATERIALIZE = "materialize"
     PUBLISH = "publish"
     VERIFY_RELEASE = "verify_release"
@@ -38,7 +39,8 @@ class DataPhase(Enum):
 
 
 _WRITING_PHASES = frozenset(
-    {DataPhase.PREPARE_STAGING, DataPhase.PRE_GIT_COMMIT, DataPhase.MATERIALIZE, DataPhase.PUBLISH}
+    {DataPhase.PREPARE_STAGING, DataPhase.PRE_GIT_COMMIT, DataPhase.CONFIGURE, DataPhase.MATERIALIZE,
+     DataPhase.PUBLISH}
 )
 
 
@@ -83,25 +85,29 @@ class DataCommand(Enum):
 
 _INSPECT = (DataPhase.INSPECT,)
 _CHANGE_THEN_MATERIALIZE = (DataPhase.PRE_GIT_CHANGE, DataPhase.MATERIALIZE)
+#: The same, with ``configure`` before the phase that may reach a remote (DvcBackend D8).
+_CHANGE_CONFIGURE_MATERIALIZE = (DataPhase.PRE_GIT_CHANGE, DataPhase.CONFIGURE, DataPhase.MATERIALIZE)
 _PHASES: dict[DataCommand, tuple[DataPhase, ...]] = {
     DataCommand.VALIDATE: _INSPECT,
     DataCommand.DISCOVER: _INSPECT,
-    DataCommand.INITIALISE: _CHANGE_THEN_MATERIALIZE,
-    DataCommand.BOOTSTRAP: (DataPhase.MATERIALIZE,),
+    # An install ends by asking whether each remote answers (DvcBackend D6, S5).
+    DataCommand.INITIALISE: (*_CHANGE_CONFIGURE_MATERIALIZE, DataPhase.INSPECT),
+    DataCommand.BOOTSTRAP: (DataPhase.CONFIGURE, DataPhase.MATERIALIZE, DataPhase.INSPECT),
     DataCommand.ADD: (DataPhase.PREPARE_STAGING,),
     DataCommand.RM: (DataPhase.PREPARE_STAGING,),
     DataCommand.COMMIT: (DataPhase.PRE_GIT_COMMIT,),
     DataCommand.STATUS: _INSPECT,
     DataCommand.VIEW_TREE: _INSPECT,
-    DataCommand.PULL: _CHANGE_THEN_MATERIALIZE,
-    DataCommand.PULL_FORCE: _CHANGE_THEN_MATERIALIZE,
+    DataCommand.PULL: _CHANGE_CONFIGURE_MATERIALIZE,
+    DataCommand.PULL_FORCE: _CHANGE_CONFIGURE_MATERIALIZE,
     DataCommand.CHECKOUT: _CHANGE_THEN_MATERIALIZE,
     DataCommand.BRANCH: (DataPhase.PRE_GIT_CHANGE,),
     DataCommand.MERGE: _CHANGE_THEN_MATERIALIZE,
-    DataCommand.PUSH: (DataPhase.PUBLISH,),
+    DataCommand.PUSH: (DataPhase.CONFIGURE, DataPhase.PUBLISH),
     DataCommand.TAG: (DataPhase.VERIFY_RELEASE,),
-    DataCommand.RELEASE_FREEZE: (DataPhase.PRE_GIT_COMMIT, DataPhase.PUBLISH, DataPhase.VERIFY_RELEASE),
-    DataCommand.RELEASE_LOAD: (DataPhase.MATERIALIZE,),
+    DataCommand.RELEASE_FREEZE: (
+        DataPhase.PRE_GIT_COMMIT, DataPhase.CONFIGURE, DataPhase.PUBLISH, DataPhase.VERIFY_RELEASE),
+    DataCommand.RELEASE_LOAD: (DataPhase.CONFIGURE, DataPhase.MATERIALIZE),
     DataCommand.VERIFY: _INSPECT,
 }
 #: Commands kept offline by the matrix: ``checkout`` reads the local cache only, and reports what is missing.

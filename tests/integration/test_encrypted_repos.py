@@ -177,6 +177,44 @@ def test_a_refusal_names_the_file_and_leaves_it_staged_for_the_owner_to_unstage(
     assert _git(data, "diff", "--cached", "--name-only") == "data/new.csv"
 
 
+# DvcBackend S3: a DVC pointer file and .dvc/config under a git-crypt path are handled like any other file.
+# The config below holds an address, which only passes because it leaves encrypted (the address check
+# leaves a git-crypt path to this one). The data repository's `data/**` is the encrypted pattern.
+DVC_FILES = {
+    "data/forcing.nc.dvc": "outs:\n- md5: 0123456789abcdef\n  path: forcing.nc\n",
+    "data/.dvc/config": "['remote \"store\"']\n    url = ssh://10.20.30.40/srv\n",
+}
+
+
+def _dvc_file(data: Path, path: str) -> None:
+    (data / path).parent.mkdir(parents=True, exist_ok=True)
+    (data / path).write_text(DVC_FILES[path], encoding="utf-8")
+
+
+@pytest.mark.parametrize("path", sorted(DVC_FILES))
+def test_a_dvc_file_under_an_encrypted_path_is_refused_in_clear_from_a_locked_tree(tmp_path, monkeypatch, path):
+    client, _, data, _ = _tree(tmp_path, monkeypatch, unlocked=False)
+    before = _git(data, "rev-parse", "HEAD")
+    _dvc_file(data, path)
+
+    with pytest.raises(GitSyncError, match="git-crypt unlock") as raised:
+        client.commit("add a dvc file")
+
+    assert path in str(raised.value) and _git(data, "rev-parse", "HEAD") == before
+
+
+@pytest.mark.parametrize("path", sorted(DVC_FILES))
+def test_a_dvc_file_under_an_encrypted_path_passes_from_an_unlocked_tree_and_leaves_encrypted(tmp_path, monkeypatch, path):
+    client, _, data, remote = _tree(tmp_path, monkeypatch, unlocked=True)
+    _dvc_file(data, path)
+
+    client.add()
+    client.commit("add a dvc file")
+    client.push()
+
+    assert _remote_blob(remote, path).startswith(MAGIC)
+
+
 def test_a_code_commit_from_a_locked_tree_goes_through_and_leaves_the_data_alone(tmp_path, monkeypatch):
     client, root, data, _ = _tree(tmp_path, monkeypatch, unlocked=False)
     (root / "code.txt").write_text("a code change\n", encoding="utf-8")

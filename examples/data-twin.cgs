@@ -1,0 +1,14 @@
+# A twin whose results are under DVC on a server reached over SSH (DvcBackend).
+# `service` names the server by an SSH alias and a path. The address is only in
+# your SSH configuration: add to ~/.ssh/config an `Include` of a servers.conf that
+# defines `Host store-1`, kept under a git-crypt path of a private repository.
+# Run cgitsync from the `dvc` Pixi environment to let it use DVC:
+#   pixi run -e dvc cgitsync bootstrap examples/data-twin.cgs
+# The repositories are placeholders; see the user guide, "Naming a data server".
+
+project = "example-twin"
+
+repos = [
+    "gitlab:example-group/example-twin",
+    { repository = "gitlab:example-group/example-twin-results", relative_path = "results", data = { backend = "dvc", service = { alias = "store-1", path = "/srv/dvc/results" } } },
+]

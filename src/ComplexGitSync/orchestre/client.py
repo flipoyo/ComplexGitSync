@@ -5,7 +5,7 @@ Contract: hold one client's state (registry, runner, clock, the last results a
     caller reads back) and expose every public method unchanged, each
     delegating to the collaborator that owns it; keep the private helpers that
     several collaborators share, and the ones tests reach through the client.
-Imports: auth_hints, autofix, cgs_format, clone_guard, command_run_logger, discovery, discovery_commands, document_loader, environment_commands, errors, git_branch, git_probes, git_repo, git_runner, git_tree, git_tree_branch, gitignore_sync, installer, memory, memory_commands, memory_setup, operations, orchestre, release_commands, reporting, reports, runtime_state_store, status_render, tree_commands, tree, universal_clock, version_commands, workspace_locking
+Imports: auth_hints, autofix, cgs_format, clone_guard, command_run_logger, data_commands, data_result, discovery, discovery_commands, document_loader, environment_commands, errors, git_branch, git_probes, git_repo, git_runner, git_tree, git_tree_branch, gitignore_sync, installer, memory, memory_commands, memory_setup, operations, orchestre, release_commands, reporting, reports, runtime_state_store, status_render, tree_commands, tree, universal_clock, version_commands, workspace_locking
 """
 
 from __future__ import annotations
@@ -56,6 +56,7 @@ from ..status_render import (
     _status_tracking_label,
 )
 from ..tree.branch_findings import BranchFinding, BranchWatch
+from ..tree.data_result import DataResult
 from ..tree.git_runner import GitRunner
 from ..tree.git_tree import (
     ROOT_REPO_ID,
@@ -89,6 +90,7 @@ from ..universal_clock import ClockProtocol, SystemClock
 from .anonymise import Anonymise
 from .auth_hints import AuthFailureHints
 from .command_run_logger import CommandRunLogger
+from .data_commands import DataCommands
 from .discovery_commands import DiscoveryCommands
 from .document_loader import DocumentLoader
 from .environment_commands import EnvironmentCommands
@@ -184,6 +186,9 @@ class ComplexGitSyncClient:
     #: reported by name, each with its ``scope``, whether it is the root, and
     #: the command that creates its branch (BranchMissingEventName).
     missing_branches: list[dict[str, Any]] = field(default_factory=list)
+    #: What the last ``bootstrap`` or ``initialise`` found of each data repository's
+    #: remote, one ``DataResult`` each; empty for a tree with no data.
+    data_reports: tuple[DataResult, ...] = ()
     run_logger: CommandRunLogger | None = None
     _forced_access_protocol: AccessProtocol | None = field(default=None, init=False, repr=False)
     #: Where a memory mounted before WorkingTransitionState sits: directly
@@ -213,6 +218,7 @@ class ComplexGitSyncClient:
         self._omniscience_observer = OmniscienceObserver(self)
         self._discovery_commands = DiscoveryCommands(self)
         self._reporting = Reporting(self)
+        self._data_commands = DataCommands(self)
         self._environment_commands = EnvironmentCommands(self)
         self._gitignore_sync = GitignoreSync(self)
         self._memory_setup = MemorySetup(self)

@@ -189,7 +189,8 @@ def _run_with_logging(
         source_path=resolved_source,
         project_root=project_root,
     )
-    from . import encryption_notice, memory_prompt  # here: memory_prompt builds on this module
+    # here: memory_prompt builds on this module
+    from . import data_notice, encryption_notice, memory_prompt
 
     try:
         with memory_prompt.silenced_setup_warning():
@@ -242,6 +243,7 @@ def _run_with_logging(
     memory_prompt.offer_after_command(active_client)
     memory_prompt.offer_missing_branches(active_client)
     encryption_notice.announce(active_client, command_name)
+    data_notice.announce(active_client, command_name)
     if active_client.run_logger is not None:
         tree_state = active_client.get_tree_state() if getattr(active_client, "registry", None) is not None else None
         active_client.run_logger.log_event(

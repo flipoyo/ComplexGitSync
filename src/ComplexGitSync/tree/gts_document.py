@@ -488,7 +488,7 @@ class GtsDocument(ConfigDocument, ConfigDocumentIOMixin):
             "is_reachable": bool(repo.get("is_reachable", True)),
         }
         if repo.get(DataSpec.KEY):
-            canonical_repo[DataSpec.KEY] = repo[DataSpec.KEY]
+            canonical_repo[DataSpec.KEY] = DataSpec.leaf(repo[DataSpec.KEY])
         return canonical_repo
 
 __all__ = ["GtsDocument"]

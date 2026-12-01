@@ -2,7 +2,7 @@
 
 Ring: 2 (drives the backends, which will start processes; it starts none itself)
 Contract: ``DataManager`` maps a repository's ``data.backend`` to a backend
-    through a registry and runs the phase a ``DataCommand`` asks of it,
+    through a registry and runs the phase of a ``DataCommand`` its caller names,
     answering one ``DataResult`` per data repository, stamped with the
     repository and the phase and scrubbed of secrets. A Git-only repository is
     never handed to a backend, and a backend nothing registered answers
@@ -11,10 +11,10 @@ Contract: ``DataManager`` maps a repository's ``data.backend`` to a backend
 Imports: data_command, data_result, ledger_store, git_repo
 
 ``DataManager`` never imports a backend (DataBackendContract D3, owner,
-2026-11-25): this build registers none, so ``"dvc"`` is ``UNSUPPORTED`` until
-the DvcBackend ticket registers one, and tests register a fake. A dry run calls
-only ``inspect(offline=True)`` and the planning methods, never a phase that
-writes. A backend's ``version()`` is asked at most once per manager, and only
+2026-11-25): none is built in. The client registers ``"dvc"`` by name with a
+factory, which imports the backend on first use, and tests register a fake. A
+dry run calls only ``inspect(offline=True, read_only=True)`` and the planning
+methods, never another phase. A backend's ``version()`` is asked at most once per manager, and only
 for a backend a command actually touched; one that is not installed, or that
 raises, is ``none`` (D6, owner, 2026-09-16).
 """
@@ -42,12 +42,13 @@ class DataBackend(Protocol):
     ``inspect`` answers a ``DataResult`` too, so it can say why.
     """
 
-    def inspect(self, repo: GitRepo, *, offline: bool) -> DataResult: ...
+    def inspect(self, repo: GitRepo, *, offline: bool, read_only: bool = False) -> DataResult: ...
     def plan_add(self, repo: GitRepo, paths: tuple[str, ...]) -> DataPlan: ...
     def plan_remove(self, repo: GitRepo, paths: tuple[str, ...]) -> DataPlan: ...
     def prepare_staging(self, repo: GitRepo, plan: DataPlan) -> DataResult: ...
     def pre_git_commit(self, repo: GitRepo, *, no_stage: bool) -> DataResult: ...
     def pre_git_change(self, repo: GitRepo, *, destructive: bool) -> DataResult: ...
+    def configure(self, repo: GitRepo) -> DataResult: ...
     def materialize(self, repo: GitRepo, *, allow_network: bool) -> DataResult: ...
     def publish(self, repo: GitRepo, *, revisions: tuple[str, ...]) -> DataResult: ...
     def verify_release(self, repo: GitRepo, *, revision: str | None) -> DataResult: ...
@@ -57,7 +58,7 @@ class DataBackend(Protocol):
 class DataManager:
     """Dispatches each data repository's phase to its backend; holds the registry and the version cache."""
 
-    #: The backends this build implements, by ``data.backend`` name: none yet (DvcBackend registers ``dvc``).
+    #: The backends known without registration, by ``data.backend`` name: none, so this module imports none.
     BUILT_IN: Mapping[str, Callable[[], DataBackend]] = MappingProxyType({})
     #: A backend's version when it is not installed or cannot say (the owner's word, 2026-09-16).
     NO_VERSION = "none"
@@ -88,9 +89,9 @@ class DataManager:
 
     def dispatch(
         self, command: DataCommand, repo: GitRepo, context: DataContext | None = None, *,
-        phase: DataPhase | None = None,
+        phase: DataPhase,
     ) -> DataResult | None:
-        """Run *command*'s *phase* (its first by default) for *repo*; ``None`` for a Git-only repository.
+        """Run *command*'s *phase*, which the caller names, for *repo*; ``None`` for a Git-only repository.
 
         Never raises for a backend's failure: the answer is ``FAILED``, naming
         the repository and the phase. Raises ``ValueError`` only for a phase the
@@ -98,7 +99,6 @@ class DataManager:
         """
         if repo.data is None:
             return None
-        phase = phase or command.phases[0]
         if phase not in command.phases:
             raise ValueError(f"{command.value} runs {[p.value for p in command.phases]}, not {phase.value}")
         context = context or DataContext()
@@ -118,7 +118,7 @@ class DataManager:
 
     def dispatch_all(
         self, command: DataCommand, repos: Iterable[GitRepo], context: DataContext | None = None, *,
-        phase: DataPhase | None = None,
+        phase: DataPhase,
     ) -> tuple[DataResult, ...]:
         """One answer per data repository of *repos*, in order; a failure in one never stops the next."""
         answers = (self.dispatch(command, repo, context, phase=phase) for repo in repos)
@@ -149,15 +149,18 @@ class DataManager:
             plan = None
             if phase is DataPhase.PREPARE_STAGING:
                 plan = (backend.plan_remove if command is DataCommand.RM else backend.plan_add)(repo, context.paths)
-            if context.dry_run and phase.writes:
-                seen = backend.inspect(repo, offline=True)
-                return replace(seen, plan=plan, diagnostics=(*seen.diagnostics, f"dry run: {phase.value} not run"))
+            if context.dry_run:
+                # No phase runs, not even one that only asks: the tool's own status may write, or reach a remote.
+                seen = backend.inspect(repo, offline=True, read_only=True)
+                skipped = () if phase is DataPhase.INSPECT else (f"dry run: {phase.value} not run",)
+                return replace(seen, plan=plan, diagnostics=(*seen.diagnostics, *skipped))
             calls = {
                 DataPhase.INSPECT: lambda: backend.inspect(repo, offline=not allow_network),
                 DataPhase.PREPARE_STAGING: lambda: backend.prepare_staging(repo, plan),
                 DataPhase.PRE_GIT_COMMIT: lambda: backend.pre_git_commit(repo, no_stage=context.no_stage),
                 DataPhase.PRE_GIT_CHANGE: lambda: backend.pre_git_change(
                     repo, destructive=context.destructive or command.destructive),
+                DataPhase.CONFIGURE: lambda: backend.configure(repo),
                 DataPhase.MATERIALIZE: lambda: backend.materialize(repo, allow_network=allow_network),
                 DataPhase.PUBLISH: lambda: backend.publish(repo, revisions=context.revisions),
                 DataPhase.VERIFY_RELEASE: lambda: backend.verify_release(repo, revision=context.revision),

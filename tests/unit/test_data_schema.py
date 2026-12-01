@@ -92,10 +92,10 @@ def test_data_spec_is_pure_and_round_trips():
         ({"data": {}}, "data.backend is missing: a data repository must name its backend"),
         ({"data": {"backend": "git-lfs"}}, "data.backend = 'git-lfs' is not implemented"),
         ({"data": {"backend": "rsync"}}, "data.backend = 'rsync' is not a known backend (accepted: dvc)"),
-        ({"data": {"backend": "dvc", "service": "s3"}}, "data.service is not implemented yet"),
+        ({"data": {"backend": "dvc", "service": "s3"}}, 'data.service must be a table, as in service = { alias = "<alias>"'),
         ({"data": {"backend": "dvc", "paths": ["out"]}}, "data.paths is not implemented yet"),
         ({"data": {"backend": "dvc", "data_paths": ["out"]}}, "data.data_paths is not implemented yet"),
-        ({"data": {"backend": "dvc", "remote": "x"}}, "data.remote is not a known key (accepted: backend)"),
+        ({"data": {"backend": "dvc", "remote": "x"}}, "data.remote is not a known key (accepted: backend, service)"),
         ({"data_backend": "dvc"}, 'data_backend is not a key: declare data as data = { backend = "dvc" }'),
         ({"data_paths": ["out"]}, 'data_paths is not a key: declare data as data = { backend = "dvc" }'),
     ],
@@ -107,7 +107,7 @@ def test_each_refusal_says_why_and_names_the_repository(overrides, said):
 
 
 def test_not_implemented_is_a_refusal_not_a_traceback(tmp_path):
-    for overrides in ({"data": {"backend": "git-lfs"}}, {"data": {"backend": "dvc", "service": "s3"}}, {"data": {"backend": "dvc", "paths": []}}):
+    for overrides in ({"data": {"backend": "git-lfs"}}, {"data": {"backend": "dvc", "paths": []}}):
         assert "not implemented" in _refused(overrides)
 
 

@@ -1,6 +1,6 @@
 """git_runner — Git subprocess execution boundary.
 
-Ring: 2 (the sole `import subprocess` module in the codebase)
+Ring: 2 (one of the two `import subprocess` modules; `data_runner.py`, for the data tools, is the other)
 Contract: given a repository path and a well-formed set of arguments, run
     exactly the corresponding `git` subprocess and either return its parsed
     stdout or raise ``GitRunner.error`` with the command and captured stderr/stdout
@@ -1219,8 +1219,8 @@ class GitRunner:
     def tool_version(self, executable: str) -> str | None:
         """The version string *executable* reports, or ``None`` if it has none.
 
-        Not a Git question, and here anyway: this module is the project's
-        only ``import subprocess``, and a second importer would break the
+        Not a Git question, and here anyway: besides ``data_runner.py`` this is
+        the project's only ``import subprocess``, and another importer would break the
         rule that makes the decoding and environment policies inescapable.
         The memory workstream records which tools produced each ledger entry
         (``.agent/.local/.localSpec/AdditionalSpecs.md``, *The hash-chained ledger*), and
@@ -1246,8 +1246,8 @@ class GitRunner:
     def run_tool(self, executable: str, *args: str) -> ToolRun:
         """Run a command-line tool that is not Git, and report what it said.
 
-        Here for the same reason :meth:`tool_version` is: this module is the
-        project's only ``import subprocess``, and a second importer would
+        Here for the same reason :meth:`tool_version` is: besides ``data_runner.py``
+        this is the project's only ``import subprocess``, and another importer would
         break the rule that makes the decoding and environment policies
         inescapable. What to run is decided in ``provider.py``, which knows
         about providers and nothing about processes.

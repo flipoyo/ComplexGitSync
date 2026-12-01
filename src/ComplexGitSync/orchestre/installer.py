@@ -2,7 +2,7 @@
 
 Ring: 3
 Contract: Install, initialise, clone and bootstrap a tree, and work out where it lives.
-Imports: auth_hints, cgs_format, client, errors, git_branch, git_repo, git_tree, git_tree_branch, gts_document, master, paths, registry, settings, snapshot_resolver
+Imports: auth_hints, cgs_format, client, data_command, errors, git_branch, git_repo, git_tree, git_tree_branch, gts_document, master, paths, registry, settings, snapshot_resolver
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from ..git_repo.git_repo import (
     WorkingRepo,
 )
 from ..tree.cgs_format import CgsDocument
+from ..tree.data_command import DataCommand
 from ..tree.git_tree import (
     ROOT_REPO_ID,
     TreeLifecycleState,
@@ -332,6 +333,7 @@ class Installer:
             previous_tree_state, self.client.registry.lifecycle_state, reason="initialise_cgs"
         )
         self.client._warn_environment_drift()
+        self.client._data_commands.check_remotes(DataCommand.INITIALISE)
         return self.client.registry
 
     def resolve_cgshome(
@@ -471,12 +473,15 @@ class Installer:
         )
         self._require_fresh_target(target_dir)
         if source_path.suffix == ".gts":
-            return self._clone_gts(
+            tree = self._clone_gts(
                 source_path, target_dir=target_dir, force_access_protocol=force_access_protocol
             )
-        return self.client.clone_cgs(
-            source_path, target_dir=target_dir, force_access_protocol=force_access_protocol
-        )
+        else:
+            tree = self.client.clone_cgs(
+                source_path, target_dir=target_dir, force_access_protocol=force_access_protocol
+            )
+        self.client._data_commands.check_remotes(DataCommand.BOOTSTRAP)
+        return tree
 
     def _clone_gts(
         self,

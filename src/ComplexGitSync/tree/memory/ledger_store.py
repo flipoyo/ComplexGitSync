@@ -6,7 +6,7 @@ Contract: ``LedgerStore`` persists and loads ``LedgerEntry`` records as one
     secrets scrubbed before they are ever hashed or written, plus a
     best-effort, self-repairing ``HEAD`` cache. ``ArgvScrubber`` is the
     redaction rule the store applies to every argv it records.
-Imports: ledger_entry, paths, universal_clock
+Imports: ledger_entry, network_address, paths, universal_clock
 
 Design: ``AdditionalSpecs.md``'s hash-chained ledger and secret scrubbing.
 
@@ -57,6 +57,7 @@ from typing import Any, Sequence
 
 import tomli_w
 
+from ...git_repo.network_address import NetworkAddress
 from ...universal_clock import SystemClock
 from ..paths import PathResolver
 from .ledger_entry import ClockProtocol, LedgerEntry, Relocation
@@ -163,7 +164,8 @@ class ArgvScrubber:
                     redact_next = True
                 continue
 
-            scrubbed.append(cls._scrub_url_userinfo(arg))
+            # No server address is recorded either (DvcBackend S3).
+            scrubbed.append(NetworkAddress.redact(cls._scrub_url_userinfo(arg)))
 
         return scrubbed
 

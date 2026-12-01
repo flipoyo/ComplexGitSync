@@ -17,7 +17,7 @@
     },
     "cli/_shared.py": {
       "internal_imports": 21,
-      "loc": 617,
+      "loc": 618,
       "public_symbols": 0
     },
     "cli/branch_command.py": {
@@ -102,8 +102,8 @@
     },
     "git_repo/data_spec.py": {
       "internal_imports": 0,
-      "loc": 85,
-      "public_symbols": 1
+      "loc": 167,
+      "public_symbols": 2
     },
     "git_repo/git_branch.py": {
       "internal_imports": 2,
@@ -222,7 +222,7 @@
     },
     "orchestre/client.py": {
       "internal_imports": 69,
-      "loc": 1423,
+      "loc": 1427,
       "public_symbols": 1
     },
     "orchestre/command_run_logger.py": {
@@ -242,7 +242,7 @@
     },
     "orchestre/document_loader.py": {
       "internal_imports": 20,
-      "loc": 358,
+      "loc": 360,
       "public_symbols": 1
     },
     "orchestre/environment_commands.py": {
@@ -262,7 +262,7 @@
     },
     "orchestre/installer.py": {
       "internal_imports": 25,
-      "loc": 746,
+      "loc": 748,
       "public_symbols": 1
     },
     "orchestre/memory_chapters.py": {
@@ -372,12 +372,12 @@
     },
     "tree/data_command.py": {
       "internal_imports": 0,
-      "loc": 103,
+      "loc": 107,
       "public_symbols": 3
     },
     "tree/data_manager.py": {
       "internal_imports": 8,
-      "loc": 150,
+      "loc": 152,
       "public_symbols": 2
     },
     "tree/data_result.py": {
@@ -507,7 +507,7 @@
     },
     "tree/operations/commit.py": {
       "internal_imports": 7,
-      "loc": 132,
+      "loc": 134,
       "public_symbols": 1
     },
     "tree/operations/fetch.py": {
@@ -537,7 +537,7 @@
     },
     "tree/operations/push.py": {
       "internal_imports": 12,
-      "loc": 224,
+      "loc": 228,
       "public_symbols": 1
     },
     "tree/operations/removal.py": {
@@ -594,8 +594,10 @@
   "ring0_modules": [
     "data_command",
     "data_result",
+    "dvc_remote",
     "errors",
     "global_index",
+    "network_address",
     "omniscience_record"
   ]
 }

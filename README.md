@@ -1,4 +1,4 @@
-# ComplexGitSync v8.16.3
+# ComplexGitSync v8.17.1
 ## A distributed git-native Operating Space
 
 *Created: 2026-05-12*
