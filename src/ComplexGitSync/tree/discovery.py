@@ -18,6 +18,7 @@ from ..errors import NestedConfigDiscoveryError
 from ..git_repo.data_spec import DataSpec
 from ..git_repo.git_branch import resolve_declared_ref
 from ..git_repo.git_repo import AccessProtocol, DiscoveryState, GitProvider, NodeType, WorkingRepo
+from .branch_clash import BranchClash
 from .cgs_format import CgsDocument
 from .git_tree import (
     ROOT_REPO_ID,
@@ -98,7 +99,7 @@ def discover_nested_configs(registry: WorkingGitTree) -> tuple[str, ...]:
             if _is_root_repo_spec(repo, nested_document.project_name, root_identity_assigned):
                 declared_by_project = (entry.default_branch, entry.target_ref_kind, entry.target_ref_name)
                 _apply_repo_identity(entry, repo, nested_document.default_branch, parent_data)
-                if not ({"branch", "tag"} & repo.keys() or repo.get("default_branch") not in (None, nested_document.default_branch)) and MountGuard.is_parent(registry, entry):
+                if not ("tag" in repo or repo.get("default_branch") not in (None, nested_document.default_branch)) and MountGuard.is_parent(registry, entry):
                     # A Parent typing no branch of its own keeps the one the mounting Project asked for, not its
                     # project's default (ParentBranch): that is what the tree derives from.
                     entry.default_branch, entry.target_ref_kind, entry.target_ref_name = declared_by_project
@@ -129,6 +130,8 @@ def discover_nested_configs(registry: WorkingGitTree) -> tuple[str, ...]:
             if child_absolute_path in registered_paths:
                 if (why := MountGuard.clash(registry, child_absolute_path, repo)) is not None:
                     changes.append(f"denied:{child_id} | {why}")  # a different repository there (IntegrityMount, denial 1)
+                elif (why := BranchClash.why(registry, child_absolute_path, repo, nested_document.default_branch, nested_path)) is not None:
+                    raise NestedConfigDiscoveryError(why)  # one repository, two default_branch values (SharedMainBranch SD3)
                 continue
 
             target = resolve_declared_ref(

@@ -44,7 +44,7 @@ def _crypt(cwd: Path, *args: str) -> None:
 
 
 def _remote_blob(remote: Path, path: str) -> bytes:
-    return subprocess.run(["git", "cat-file", "blob", f"enc:{path}"], cwd=remote, check=True, capture_output=True).stdout
+    return subprocess.run(["git", "cat-file", "blob", f"main:{path}"], cwd=remote, check=True, capture_output=True).stdout
 
 
 def _seed_plain(tmp_path: Path, name: str) -> Path:
@@ -105,8 +105,7 @@ repos = [
     client.bootstrap(cgs, "enc", cgs_path=tmp_path / "one")
     root = tmp_path / "one" / "enc"
     data = root / "data-repo"
-    # Only the root is on the project's bare branch (RootBareBranch): `data-repo` waits on its fallback until its own
-    # branch, `enc`, exists. It is made at the tip of `main`, so what the clone holds does not change.
+    # On main the project is on its own main, and so is `data-repo`, shared with every project that uses it.
     client.branch("main")
     client.checkout("main")
     if unlocked:

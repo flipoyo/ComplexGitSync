@@ -101,6 +101,16 @@ class MountGuard:
         return name is not None and name != registry.project_name
 
     @staticmethod
+    def spec_default_branch(spec: Path | None) -> str | None:
+        """The ``default_branch`` a ``.cgs`` fills into every entry that types none; ``None`` for one that cannot be read."""
+        if spec is None:
+            return None
+        try:
+            return CgsDocument.from_toml(spec).default_branch
+        except Exception:  # an unreadable spec fills nothing; discovery reports it
+            return None
+
+    @staticmethod
     def _spec_project(spec: Path) -> str | None:
         """The project a ``.cgs`` names, read once per file state; ``None`` for one that cannot be read."""
         try:

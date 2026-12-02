@@ -53,15 +53,16 @@ _SRC_ROOT = _REPO_ROOT / "src" / "ComplexGitSync"
 
 
 class TestDeclaredChain:
-    def test_a_repo_branch_wins_over_everything_below_it(self):
+    def test_the_branch_key_is_no_longer_read(self):
+        """`default_branch` is the one key of an entry (SharedMainBranch SD2); `branch` is refused when a `.cgs` is validated."""
         resolution = resolve_declared_ref(
             {"branch": "feature", "default_branch": "release"},
             document_default_branch="project-branch",
         )
 
-        assert resolution.name == "feature"
+        assert resolution.name == "release"
         assert resolution.kind is RefKind.BRANCH
-        assert resolution.source is BranchSource.REPO_BRANCH
+        assert resolution.source is BranchSource.REPO_DEFAULT
 
     def test_repo_default_branch_is_the_second_link(self):
         resolution = resolve_declared_ref(
@@ -829,16 +830,17 @@ class TestALandedNameIsARecordNotAPin:
 
         assert self._target(entry, "HT-BETA") == "proj_HT-BETA"
 
-    def test_a_default_branch_typed_in_the_cgs_still_pins(self):
-        entry = self._shared(default_branch="stable", landed="stable")
+    def test_a_default_branch_typed_in_the_cgs_is_the_entrys_name_and_gets_the_project_prefix(self):
+        entry = self._shared(default_branch="stable", landed="proj_stable")
 
-        assert self._target(entry, "HT-BETA") == "stable"
+        assert self._target(entry, "HT-BETA") == "proj_stable"
+        assert self._target(entry, "main") == "proj_stable"
 
-    def test_a_branch_typed_in_the_cgs_still_pins(self):
-        """``branch = "stable"`` leaves the project's default beside it and the typed name as the target."""
+    def test_a_landed_name_beside_an_untyped_default_is_a_record_and_never_a_pin(self):
+        """What ``branch = "stable"`` used to leave: the project's default beside it, and the landed name as the target."""
         entry = self._shared(default_branch="HT-BETA", landed="stable")
 
-        assert self._target(entry, "feature") == "stable"
+        assert self._target(entry, "feature") == "proj_feature"
 
     def test_an_untyped_entry_follows_the_tree(self):
         entry = self._shared(default_branch="HT-BETA", landed="HT-BETA")

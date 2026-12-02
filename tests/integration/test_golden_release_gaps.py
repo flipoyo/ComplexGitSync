@@ -362,8 +362,8 @@ repos = [
 
         # Children rendered with box-drawing branch prefixes, alphabetically
         # ordered, each carrying the same "(node_type) [sync] @sha br=" shape.
-        assert lines[1] == "├── CGSih1 (leaf) [PENDING] @? br=CGSil1 fb=main"
-        assert lines[2] == "└── CGSil2 (leaf) [PENDING] @? br=CGSil1 fb=main"
+        assert lines[1] == "├── CGSih1 (leaf) [PENDING] @? br=main"
+        assert lines[2] == "└── CGSil2 (leaf) [PENDING] @? br=main"
 
         # Presence/ordering checks that stay meaningful even if rendering
         # details (exact bracket punctuation) shift under refactor: both

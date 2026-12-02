@@ -43,7 +43,7 @@ def _remote(tmp_path: Path, name: str, branch: str = "main") -> Path:
 
 def _entry(name: str, path: Path, root: Path, sha: str) -> str:
     leaf = name != "demo"
-    branch = "demo" if leaf else "main"  # only the root is on the project's bare branch
+    branch = "main"  # the root is on the project's bare branch, and a shared repository is on its own main, never prefixed
     parent = f'parent_absolute_path = "{root.as_posix()}"\nrelative_path = ".{name}"\n' if leaf else 'relative_path = "."\n'
     return f"""
 [[repo_state]]
@@ -69,11 +69,11 @@ def three_repo_tree(tmp_path: Path, *, ahead: bool = True) -> dict[str, Path]:
     """Clone three repositories, give each one unpushed commit, and write the ``.gts`` that loads them."""
     root = tmp_path / "demo"
     paths = {"demo": root, "alpha": root / ".alpha", "beta": root / ".beta"}
-    remotes = {name: _remote(tmp_path, name, "main" if name == "demo" else "demo") for name in ORDER}
+    remotes = {name: _remote(tmp_path, name, "main") for name in ORDER}
     git(tmp_path, "clone", "-b", "main", remotes["demo"].as_posix(), root.as_posix())
     (root / ".cgitsync").mkdir()  # a workspace that has been used, so its writing commands take the lock
     for name in ("alpha", "beta"):
-        git(tmp_path, "clone", "-b", "demo", remotes[name].as_posix(), paths[name].as_posix())
+        git(tmp_path, "clone", "-b", "main", remotes[name].as_posix(), paths[name].as_posix())
     for name, path in paths.items():
         git(path, "config", "user.email", "t@e.st")
         git(path, "config", "user.name", "Test")

@@ -82,16 +82,22 @@ def test_two_projects_on_one_branch_name_never_share_a_branch_of_a_plain_library
     assert (_targets(first)["lib"], _targets(second)["lib"]) == ("demo_dev", "other_dev")
 
 
-def test_on_main_a_plain_library_targets_the_project_name(tmp_path, monkeypatch):
+def test_on_main_a_plain_library_stays_on_its_own_main_which_every_project_shares(tmp_path, monkeypatch):
     _, registry, _ = _install(tmp_path, monkeypatch, branch="main")
 
-    assert (_targets(registry)["demo"], _targets(registry)["lib"]) == ("main", "demo")
+    assert (_targets(registry)["demo"], _targets(registry)["lib"]) == ("main", "main")
 
 
-def test_a_branch_typed_on_the_librarys_entry_wins(tmp_path, monkeypatch):
-    _, registry, _ = _install(tmp_path, monkeypatch, lib_branches=("main", "stable"), lib_entry=', default_branch = "stable"')
+def test_a_default_branch_typed_on_the_librarys_entry_is_its_name_with_the_project_prefix(tmp_path, monkeypatch):
+    _, registry, _ = _install(tmp_path, monkeypatch, lib_branches=("main", "demo_stable"), lib_entry=', default_branch = "stable"')
 
-    assert _targets(registry)["lib"] == "stable"
+    assert _targets(registry)["lib"] == "demo_stable"
+
+
+def test_a_default_branch_typed_main_keeps_the_library_on_main_on_every_project_branch(tmp_path, monkeypatch):
+    _, registry, _ = _install(tmp_path, monkeypatch, lib_entry=', default_branch = "main"')
+
+    assert (_targets(registry)["demo"], _targets(registry)["lib"]) == ("dev", "main")
 
 
 def test_a_library_without_its_derived_branch_waits_on_its_fallback_and_is_named(tmp_path, monkeypatch):

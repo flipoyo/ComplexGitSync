@@ -115,12 +115,12 @@ def test_an_anonymous_trees_shared_repositories_take_the_alias_on_every_branch_r
 def test_the_branch_missing_report_names_the_alias_never_the_name(tmp_path, monkeypatch):
     """§2.1 again: a library with no `dev` waits for it, and what the report holds names the alias only."""
     world = _world(tmp_path, SECRET, lib_dev=False)
-    client, registry, _ = _bootstrap(world, monkeypatch, SECRET, _project(SECRET, anonymous=True))
+    client, registry, _ = _bootstrap(world, monkeypatch, SECRET, _project(SECRET, anonymous=True).replace('default_branch = "main"', 'default_branch = "dev"'))
 
     waiting = {entry["repo"]: entry for entry in client.missing_branches}
 
     assert registry.project_name == "anonymous-1"
-    assert "lib" in waiting and waiting["lib"]["wanted"] == "anonymous-1"
+    assert "lib" in waiting and waiting["lib"]["wanted"] == "anonymous-1_dev"
     # `path` is the user's own workspace folder, which may carry any name; what is reported to a register never does.
     assert all(SECRET not in str(value) for entry in waiting.values() for key, value in entry.items() if key != "path")
 

@@ -150,6 +150,8 @@ class BranchResolution:
     kind: RefKind | None
     source: BranchSource
     fallback_applied: bool = False
+    declared: str | None = None
+    """For a shared repository: the name D the rule started from, when the entry or an ancestor declared one (SharedMainBranch)."""
 
     @property
     def reason(self) -> str:
@@ -277,15 +279,14 @@ def resolve_declared_ref(
     *repo* is a repository mapping straight out of a ``.cgs`` or ``.gts``
     document — not a :class:`~ComplexGitSync.git_repo.git_repo.WorkingRepo`. A tag
     wins outright; otherwise the branch chain runs
-    ``branch`` → ``default_branch`` → *document_default_branch* →
-    :data:`DEFAULT_BRANCH`.
+    ``default_branch`` → *document_default_branch* → :data:`DEFAULT_BRANCH`.
+    ``branch`` is not a key of an entry any more: ``default_branch`` is the one.
     """
     tag = _as_optional_str(repo.get("tag"))
     if tag:
         return BranchResolution(name=tag, kind=RefKind.TAG, source=BranchSource.TAG)
 
     candidates = (
-        (_as_optional_str(repo.get("branch")), BranchSource.REPO_BRANCH),
         (_as_optional_str(repo.get("default_branch")), BranchSource.REPO_DEFAULT),
         (_as_optional_str(document_default_branch), BranchSource.PROJECT_DEFAULT),
         (DEFAULT_BRANCH, BranchSource.BUILTIN_DEFAULT),
@@ -389,20 +390,23 @@ def behind_gate(entry: WorkingRepo) -> bool:
     return not entry.effective_private
 
 
-def _declared_pin(entry: WorkingRepo, *, project_name: str | None, tree_default: str | None) -> str | None:
-    """The branch the Project's own ``.cgs`` types on a Parent's entry, which wins over the derived one (ParentBranch, Q6).
+def _declared_pin(
+    entry: WorkingRepo, *, project_name: str | None, tree_default: str | None, nested_default: str | None = None
+) -> str | None:
+    """The name E a ``.cgs`` types as ``default_branch`` on a shared entry, which is that entry's D (SharedMainBranch).
 
-    ``default_branch`` and ``branch`` are both read, and a tag is never one (it wins outright
-    elsewhere). Normalisation fills an untyped ``default_branch`` with the project's, so *tree_default*
-    is not a pin, and a name in ``<project>_...`` is the derived one written back by
-    ``declare_targets``, so it is not either. A derived ``default_branch`` also means the tool owns this
+    A tag is never one (it wins outright elsewhere). Normalisation fills an untyped ``default_branch``
+    with the default of the document that declares the entry: the tree's (*tree_default*), or its nested
+    project's (*nested_default*, for a leaf a nested ``.cgs`` declares). Neither is a pin, and a name in
+    ``<project>_...`` or the bare project name is the derived one written back by ``declare_targets``, so
+    it is not either. A derived ``default_branch`` also means the tool owns this
     entry: the ref beside it is where the tree landed, a record, and never a pin (CheckoutBareTip CD1).
     """
     if entry.target_ref_kind is RefKind.TAG:
         return None
-    named = [_as_optional_str(entry.default_branch), _as_optional_str(entry.target_ref_name)]
-    derived = [project_name is not None and (n == project_name or str(n).startswith(f"{project_name}{PRIVATE_LOCAL_SEPARATOR}")) for n in named]
-    return None if derived[0] else next((n for n, d in zip(named, derived) if n and n != tree_default and not d), None)
+    typed = _as_optional_str(entry.default_branch)
+    derived = typed is not None and project_name is not None and (typed == project_name or typed.startswith(f"{project_name}{PRIVATE_LOCAL_SEPARATOR}"))
+    return None if typed is None or derived or typed in {tree_default, nested_default} else typed
 
 
 def is_twin_branch(project_name: str, branch_name: str) -> bool:
@@ -507,6 +511,8 @@ def resolve_propagated_ref(
     guest: bool = False,
     pinnable: bool = False,
     tree_default: str | None = None,
+    nested_default: str | None = None,
+    inherited: str | None = None,
 ) -> BranchResolution:
     """Resolve what *entry* targets when the whole tree moves to *ref_name*.
 
@@ -516,7 +522,10 @@ def resolve_propagated_ref(
     repository and tags do not, which is the whole meaning of the field.
 
     **The root** follows the move to *ref_name*, the only repository on the project's bare
-    branch; **any other repository that is not private** takes ``<project_name>_<ref_name>``.
+    branch; **any other repository that is not private** (SharedMainBranch) is on ``main`` when its D is ``main``,
+    and on ``<project_name>_<D>`` otherwise. D is the ``default_branch`` its entry types (E), else the D its
+    ancestors pass down (*inherited*), else *ref_name*. A name is passed down, never a computed branch, so the
+    project's name is applied once. ``main`` is shared by every project that mounts the repository.
 
     **private/distant** (``private``) — the repository is private to its
     owner. This project reads it and cannot commit to it, so nothing this
@@ -534,9 +543,8 @@ def resolve_propagated_ref(
     back to behaving like private/distant rather than guessing a name.
     *twin* is true only for a twin tree's memory (:data:`TWIN_BRANCH_OWNER`); *owner* names the
     nested Parent of a repository that sits under one (:func:`private_local_branch`). *guest* is
-    :func:`behind_gate`'s answer: such a repository follows the move on ``<project_name>_<ref_name>``,
-    unless the Project's own ``.cgs`` types a branch on its entry (*pinnable*, which only the tree can say: a
-    Parent that Project declared; :func:`_declared_pin` against *tree_default*), which it keeps (ParentBranch, Q6).
+    :func:`behind_gate`'s answer. Its E is read by :func:`_declared_pin` (*pinnable*), against *tree_default*, or
+    against *nested_default* for a leaf a nested ``.cgs`` declares; the returned ``declared`` is E or *inherited*.
 
     For any private entry the returned ``kind`` is ``None``: the move must not
     rewrite the kind of ref that entry already carries.
@@ -550,11 +558,13 @@ def resolve_propagated_ref(
                 source=BranchSource.PRIVATE_LOCAL,
             )
         return BranchResolution(name=declared, kind=None, source=BranchSource.PRIVATE_DISTANT)
-    pin = _declared_pin(entry, project_name=project_name, tree_default=tree_default) if guest and pinnable else None
-    if pin and ref_kind is RefKind.BRANCH:
-        return BranchResolution(name=pin, kind=ref_kind, source=BranchSource.REPO_DEFAULT)
     if guest and project_name and ref_kind is RefKind.BRANCH:
-        return BranchResolution(name=private_local_branch(project_name, ref_name), kind=ref_kind, source=BranchSource.BEHIND_GATE)
+        pin = _declared_pin(entry, project_name=project_name, tree_default=tree_default, nested_default=nested_default) if pinnable else None
+        d = pin or inherited or ref_name
+        name = d if d == DEFAULT_BRANCH else private_local_branch(project_name, d)
+        return BranchResolution(
+            name=name, kind=ref_kind, source=BranchSource.REPO_DEFAULT if pin else BranchSource.BEHIND_GATE, declared=pin or inherited
+        )
     source = BranchSource.TAG if ref_kind is RefKind.TAG else BranchSource.REPO_BRANCH
     return BranchResolution(name=ref_name, kind=ref_kind, source=source)
 

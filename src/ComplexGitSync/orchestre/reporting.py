@@ -55,6 +55,7 @@ from ..tree.memory.repository import (
     MOUNT_PATH,
 )
 from ..tree.nested_hint import NestedHint
+from ..tree.old_main_line import OldMainLine
 from ..tree.settings import Settings
 from .git_probes import GitProbes
 from .reports import (
@@ -273,6 +274,7 @@ class Reporting:
         # A repository other projects share is never moved by itself (ParentBranch, Q5): say how, once (BranchMissingEventName).
         if any(branches.guest(deviation.repo) for deviation in deviations):
             lines.append(f"to put every shared repository on its branch, run: cgitsync branch create {level} && cgitsync checkout {level}")
+        lines.extend(OldMainLine.lines(registry, self.client.git_runner))  # the old line of main, reported and never touched (SharedMainBranch S5)
         return lines
 
     def _managed_status_lines(

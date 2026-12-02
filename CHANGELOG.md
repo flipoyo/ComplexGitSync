@@ -1,5 +1,24 @@
 # Changelog
 
+## 9.0.0 - 2026-12-02
+
+**Breaking: the branch a shared repository is on changes.** `main` is shared by every project that uses a repository and is
+never prefixed. Every other line is `<project>_<D>`. A library of project `cawaqs` on `cawaqs`'s `main` is now on its own
+`main`, no longer on a branch named `cawaqs`, and no `cawaqs_main` exists. See *The branch-naming contract* in the user guide.
+
+- **D** is the `default_branch` an entry types, else the D its parent passes down, else the project's branch. The repository
+  is on `main` when D is `main`, and on `<project>_D` otherwise. Only a name passes down, so the project's name is applied
+  once. Private repositories, the memory and tags are unchanged.
+- **`branch` is gone from the entries of a `.cgs`.** `default_branch` is the one key. A `.cgs` that writes `branch` is refused
+  by name (*uses the removed key 'branch'; use 'default_branch'*), and `cgitsync` no longer writes it. The `.gts` is unchanged.
+  A `default_branch` typed on an entry now gives `main`, or `<project>_<it>`, on every project branch; before, it was used as
+  written.
+- **Two `.cgs` that type different `default_branch` values for one repository are refused by name**, naming both files,
+  before anything is cloned.
+- **A branch named after the project** (the old line of `main`) that holds commits the repository's `main` lacks is named by
+  `status`, with the `git` command that merges it. Nothing is renamed, merged, deleted or pushed.
+- For Python callers: `BranchResolution` gains `declared`; the new classes `OldMainLine` and `BranchClash`.
+
 ## 8.18.1 - 2026-12-01
 
 8.18.0 was never released; its work is this entry.

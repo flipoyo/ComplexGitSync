@@ -123,8 +123,8 @@ class DataTree:
         return client, root
 
     def remote_head(self, name: str, branch: str | None = None) -> str:
-        """The tip of *name*'s branch on its remote: the root is on ``main``, any other on ``twin``."""
-        return git(self.remotes[name], "rev-parse", branch or ("main" if name == "root" else "twin"))
+        """The tip of *name*'s branch on its remote: ``main`` for every repository, shared ones included."""
+        return git(self.remotes[name], "rev-parse", branch or "main")
 
     def remote_branches(self, name: str) -> dict[str, str]:
         """Each branch *name*'s remote holds, and its tip."""

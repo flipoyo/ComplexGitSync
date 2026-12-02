@@ -104,7 +104,7 @@ _BUILT_TREES: list[WorkingGitTree] = []  # the fixtures' trees, so the fake runn
 def _branch_of(registry: WorkingGitTree, repo, name: str) -> str:
     """The branch *repo* has when the tree is on *name*: the root's own, any other's ``<project>_<name>``."""
     root = registry.get("root")
-    return name if repo is root else private_local_branch(root.name, name)
+    return name if repo is root or name == "main" else private_local_branch(root.name, name)  # main is shared, never prefixed
 
 
 def _make_ready_registry(tmp_path: Path) -> WorkingGitTree:
@@ -321,7 +321,8 @@ class _FakeGitRunnerForOperations:
             entry = next((e for e in tree.values() if e.absolute_path == path), None)
             root = tree.repos.get("root")
             if entry is not None and root is not None and entry is not root:
-                return private_local_branch(root.name, self._current_branches.get(root.absolute_path) or "main")
+                tree_branch = self._current_branches.get(root.absolute_path) or "main"
+                return tree_branch if tree_branch == "main" else private_local_branch(root.name, tree_branch)
         return "main"
 
     def unnamed_head_commits(self, repo_path: Path | str) -> list[str]:
@@ -798,8 +799,8 @@ def test_client_pull_gts_pulls_root_then_updates_parents_and_leaves(tmp_path):
     assert result.is_ready()
     assert runner.pulled == [
         (tmp_path / "deep", "origin", "main"),
-        (tmp_path / "deep" / "middle", "origin", "deep"),
-        (tmp_path / "deep" / "middle" / "sub", "origin", "deep"),
+        (tmp_path / "deep" / "middle", "origin", "main"),
+        (tmp_path / "deep" / "middle" / "sub", "origin", "main"),
     ]
     assert runner.command_order == [
         ("pull", tmp_path / "deep"),
@@ -1034,11 +1035,11 @@ class TestPullSkipsUnpushedBranches:
         sub_path = middle_path / "sub"
         runner._current_branches[root_path] = "main"
         # Only the middle repository was ever pushed under this name.
-        runner._remote_tracking_branches[middle_path] = {"deep"}
+        runner._remote_tracking_branches[middle_path] = {"main"}
 
         restart_tree(registry, runner)
 
-        assert runner.pulled == [(middle_path, "origin", "deep")]
+        assert runner.pulled == [(middle_path, "origin", "main")]
         assert root_path not in [path for path, _, _ in runner.pulled]
         assert sub_path not in [path for path, _, _ in runner.pulled]
 
@@ -1117,8 +1118,8 @@ def test_restart_tree_force_pulls_parent_first(tmp_path):
 
     assert runner.force_pulled == [
         (root_path, "origin", "main"),
-        (root_path / "middle", "origin", "deep"),
-        (root_path / "middle" / "sub", "origin", "deep"),
+        (root_path / "middle", "origin", "main"),
+        (root_path / "middle" / "sub", "origin", "main"),
     ]
     executed_force_paths = [
         path for action, path in runner.command_order if action == "force_pull"
@@ -1740,8 +1741,8 @@ def test_push_tree_pushes_the_checked_out_branch_when_a_tag_was_recorded(tmp_pat
 
     push_tree(registry, runner)
 
-    # the branch Git has checked out: the root's own, the leaf's <project>_<branch>
-    assert sorted(ref for _, _, ref in runner.pushed) == ["main", "project"]
+    # the branch Git has checked out: the root's own, the leaf's own main (shared, never prefixed)
+    assert sorted(ref for _, _, ref in runner.pushed) == ["main", "main"]
 
 
 def test_push_tree_refuses_a_repository_detached_on_a_tag_before_pushing_any(tmp_path):
@@ -2441,7 +2442,7 @@ class TestMergeRefusesToMergeABranchIntoItself:
 
         merge_tree(registry, runner, "main")
 
-        assert sorted(ref for _, ref in runner.merged) == ["main", "project"]
+        assert sorted(ref for _, ref in runner.merged) == ["main", "main"]
 
     def test_the_plan_and_the_merge_agree(self, tmp_path):
         """One function decides both, so a dry run cannot promise a refusal."""
@@ -3058,7 +3059,7 @@ def test_validate_branch_topology_coherent_tree(tmp_path):
     """The root on its branch and the leaf on its derived one → coherent, no conflicts."""
     registry = _make_ready_registry(tmp_path)
     runner = _FakeGitRunnerForOperations()
-    # Default: the root is on "main", the leaf on "project" (the project name, on main)
+    # Default: the root is on "main", the leaf on its own "main" (shared, never prefixed)
 
     report = validate_branch_topology(registry, runner)
 
@@ -3066,7 +3067,7 @@ def test_validate_branch_topology_coherent_tree(tmp_path):
     assert report.reference_branch == "main"
     assert report.conflicts == []
     assert set(report.repo_branches.keys()) == {"project", "leaf"}
-    assert report.repo_branches == {"project": "main", "leaf": "project"}
+    assert report.repo_branches == {"project": "main", "leaf": "main"}
 
 
 def test_validate_branch_topology_misaligned_branch(tmp_path):
@@ -3083,7 +3084,7 @@ def test_validate_branch_topology_misaligned_branch(tmp_path):
     assert len(report.conflicts) == 1
     conflict = report.conflicts[0]
     assert conflict.repo_name == "leaf"
-    assert conflict.expected_branch == "project"
+    assert conflict.expected_branch == "main"
     assert conflict.actual_branch == "feature-x"
     assert conflict.conflict_kind == "misaligned_branch"
 

@@ -107,9 +107,7 @@ def cgsi1_sandbox(tmp_path: Path, monkeypatch) -> dict[str, Path]:
     cgsi1_remote, _ = _seed_remote_repo(tmp_path, "CGSil1")
     cgsi2_remote, _ = _seed_remote_repo(tmp_path, "CGSil2")
     cgsih1_remote, _ = _seed_remote_repo(tmp_path, "CGSih1")
-    # Only the root is on the project's bare branch: on main, every other repository is on <project> (RootBareBranch).
-    for leaf in (cgsi2_remote, cgsih1_remote):
-        _run_git(leaf, "branch", "CGSil1", "main")
+    # Only the root is on the project's bare branch: on main, every other repository stays on its own main, shared by every project.
 
     cgs_path = tmp_path / "CGSil1.cgs"
     cgs_path.write_text(_cgsi1_tutorial_cgs(), encoding="utf-8")
@@ -431,11 +429,11 @@ class TestReleaseTags:
 
         out = _change_and_push(home, "after the release", capsys)
 
-        assert "pushed CGSil2: origin/CGSil1 (+1)" in out
+        assert "pushed CGSil2: origin/main (+1)" in out
         assert "origin/CGSil1-v1.0" not in out
         remote = cgsi1_sandbox["CGSil2_remote"]
-        assert "after the release" in _run_git(remote, "show", "CGSil1:notes.txt")
-        assert _run_git(remote, "rev-parse", "CGSil1-v1.0^{commit}") != _run_git(remote, "rev-parse", "CGSil1")
+        assert "after the release" in _run_git(remote, "show", "main:notes.txt")
+        assert _run_git(remote, "rev-parse", "CGSil1-v1.0^{commit}") != _run_git(remote, "rev-parse", "main")
 
     def test_checkout_of_the_tag_restores_the_release_and_creates_no_branch(
         self, cgsi1_sandbox, monkeypatch, tmp_path, capsys
@@ -465,7 +463,7 @@ class TestReleaseTags:
         client.commit("after v1.1")
         client.push()
 
-        assert "after v1.1" in _run_git(cgsi1_sandbox["CGSil2_remote"], "show", "CGSil1:notes.txt")
+        assert "after v1.1" in _run_git(cgsi1_sandbox["CGSil2_remote"], "show", "main:notes.txt")
 
     def test_a_read_only_repository_is_left_alone_and_a_missing_tag_refuses(
         self, cgsi1_sandbox, monkeypatch, tmp_path
@@ -509,8 +507,8 @@ class TestReleaseTags:
         client.freeze("v2.0")
 
         remote = cgsi1_sandbox["CGSil2_remote"]
-        assert _run_git(remote, "rev-parse", "CGSil1") == _run_git(remote, "rev-parse", "v2.0^{commit}")
-        assert "in the release step" in _run_git(remote, "show", "CGSil1:notes.txt")
+        assert _run_git(remote, "rev-parse", "main") == _run_git(remote, "rev-parse", "v2.0^{commit}")
+        assert "in the release step" in _run_git(remote, "show", "main:notes.txt")
 
     def test_a_workspace_left_by_the_old_freeze_release_pushes_main(
         self, cgsi1_sandbox, monkeypatch, tmp_path, capsys
@@ -532,8 +530,8 @@ class TestReleaseTags:
         with pytest.warns(UserWarning, match="older freeze-release"):
             out = _change_and_push(home, "after the release", capsys)
 
-        assert "pushed CGSil2: origin/CGSil1 (+1)" in out
-        assert "after the release" in _run_git(cgsi1_sandbox["CGSil2_remote"], "show", "CGSil1:notes.txt")
+        assert "pushed CGSil2: origin/main (+1)" in out
+        assert "after the release" in _run_git(cgsi1_sandbox["CGSil2_remote"], "show", "main:notes.txt")
         assert Path(snapshot).read_bytes() == old_state
 
 

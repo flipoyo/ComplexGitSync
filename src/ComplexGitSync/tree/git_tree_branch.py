@@ -244,9 +244,35 @@ class GitTreeBranches:
             ref_name = level
         return resolve_propagated_ref(
             repo, ref_name, ref_kind=ref_kind, project_name=self._project_name, twin=twin, owner=owner, guest=guest,
-            pinnable=guest and MountGuard.owner(self._tree, repo) is None,
+            pinnable=guest,
             tree_default=self.root.default_branch if self.root is not None else None,
+            nested_default=self._nested_default(repo, owner),
+            inherited=self._inherited(repo, ref_name, level) if guest else None,
         )
+
+    def _nested_default(self, repo: WorkingRepo, owner: str | None) -> str | None:
+        """The ``default_branch`` the nested ``.cgs`` that declared *repo* fills in, so that it is not read as typed (E)."""
+        return MountGuard.spec_default_branch(repo.source_cgs_path) if owner is not None else None
+
+    def _inherited(self, repo: WorkingRepo, ref_name: str, level: str | None) -> str | None:
+        """The D a shared repository inherits: the nearest ancestor that declares one, or ``None`` (SharedMainBranch).
+
+        Only a name is passed down, never a computed branch, so ``<project>_`` is applied once. The walk
+        follows ``parent_id`` up to the root, once per entry, so a cycle left in the registry cannot loop.
+        """
+        seen: set[str] = set()
+        parent_id = repo.parent_id
+        while parent_id is not None and parent_id in self._tree.repos and parent_id not in seen:
+            seen.add(parent_id)
+            parent = self._tree.repos[parent_id]
+            if parent is self.root:
+                return None
+            if self.guest(parent):
+                declared = self.target(parent, ref_name, level=level).declared
+                if declared:
+                    return declared
+            parent_id = parent.parent_id
+        return None
 
     def in_memory(self, repo: WorkingRepo) -> bool:
         """Whether *repo* is the tree's memory or a repository it nests (``.self-history``)."""
@@ -321,8 +347,9 @@ class GitTreeBranches:
                 continue
             if (repo.effective_private and repo.effective_writable) or self.guest(repo):
                 resolution = self.target(repo, tree_ref)
-                if resolution.source is not BranchSource.REPO_DEFAULT:  # a branch typed on the entry stays as typed
-                    repo.target_ref_name = repo.default_branch = resolution.name
+                repo.target_ref_name = resolution.name
+                if resolution.source is not BranchSource.REPO_DEFAULT:  # a default_branch typed on the entry stays as typed (E)
+                    repo.default_branch = resolution.name
 
     def settle_recorded_tags(self) -> tuple[str, ...]:
         """Record the branch Git has checked out where a State recorded a tag.

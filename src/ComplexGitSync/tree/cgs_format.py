@@ -396,15 +396,12 @@ def _repo_data_from_tree(
     data["default_branch"] = getattr(repo, "default_branch", None) or data.get("default_branch")
     data["fallback_branch"] = getattr(repo, "fallback_branch", None) or data.get("fallback_branch")
     git_branch.apply_declared_defaults(data, project_default_branch)
-    repo_default_branch = data["default_branch"]
 
-    if "branch" not in data and "tag" not in data:
+    if "tag" not in data:
         target_kind = _enum_text(getattr(repo, "target_ref_kind", None), "")
         target_name = getattr(repo, "target_ref_name", None)
         if target_kind == "tag" and target_name:
             data["tag"] = str(target_name)
-        elif target_kind == "branch" and target_name != repo_default_branch:
-            data["branch"] = str(target_name)
 
     if "remote_name" not in data:
         remote_name = getattr(repo, "remote_name", None)
@@ -602,6 +599,8 @@ class CgsDocument(ConfigDocument, ConfigDocumentIOMixin):
                 # 'writable = true' beside it is what makes such a repo private/local.
                 if "pinned" in repo:
                     errors.append(f"repos[{idx}] uses the removed key 'pinned'; use 'private'")
+                if "branch" in repo:
+                    errors.append(f"repos[{idx}] uses the removed key 'branch'; use 'default_branch'")
                 named = f"repos[{idx}] ({repo.get('gitprovider')}:{repo.get('project_owner_name')}/{repo.get('repo_name')})"
                 errors.extend(f"{named} {problem}" for problem in DataSpec.problems(repo))
 

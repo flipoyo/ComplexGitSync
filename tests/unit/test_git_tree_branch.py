@@ -201,7 +201,7 @@ def test_target_applies_the_private_local_naming_rule(tree):
 
     # Only the root is on the bare branch: a project repository takes <project>_<branch> too (RootBareBranch).
     assert branches.target(docs, "apoub").name == "Demo_apoub"
-    assert branches.target(docs, "main").name == "Demo"
+    assert branches.target(docs, "main").name == "main"  # main is shared by every project, never prefixed (SharedMainBranch)
     assert branches.target(local, "apoub").name == "Demo_apoub"
     assert branches.target(local, "main").name == "Demo"
     assert branches.target(distant, "apoub").name == "main"

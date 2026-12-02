@@ -160,18 +160,18 @@ def test_a_parent_inside_a_parent_is_on_the_projects_branch_never_doubled(tmp_pa
     assert GitTreeBranches(registry, client.git_runner).target(inner_entry, "dev").name == "demo_dev"
 
 
-def test_on_main_the_parent_targets_the_project_name(tmp_path, monkeypatch):
+def test_on_main_the_parent_stays_on_its_own_main(tmp_path, monkeypatch):
     client, registry, _ = _install(tmp_path, monkeypatch, _remotes(tmp_path, branch="main"), branch="main")
 
-    assert GitTreeBranches(registry, client.git_runner).target(_by_name(registry)["lib"], "main").name == "demo"
+    assert GitTreeBranches(registry, client.git_runner).target(_by_name(registry)["lib"], "main").name == "main"
 
 
-def test_a_branch_the_roots_spec_types_on_the_parents_entry_wins(tmp_path, monkeypatch):
+def test_a_default_branch_the_roots_spec_types_on_the_parents_entry_is_its_name_with_the_project_prefix(tmp_path, monkeypatch):
     client, registry, root = _install(tmp_path, monkeypatch, _remotes(tmp_path, lib_branches=("main", "dev", "stable")), lib_entry=', default_branch = "stable"')
     lib = _by_name(registry)["lib"]
 
-    assert (lib.target_ref_name, _on(root, "lib")) == ("stable", "stable")
-    assert GitTreeBranches(registry, client.git_runner).target(lib, "feature").name == "stable"
+    assert (lib.target_ref_name, _on(root, "lib")) == ("demo_stable", "main")  # demo_stable is not there yet: the fallback, reported
+    assert GitTreeBranches(registry, client.git_runner).target(lib, "feature").name == "demo_stable"
 
 
 def test_a_parent_already_on_the_projects_branch_is_reported_off_target_and_never_moved(tmp_path, monkeypatch):

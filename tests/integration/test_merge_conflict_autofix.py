@@ -49,8 +49,8 @@ def _git(repo_path: Path, *args: str) -> None:
     subprocess.run(["git", *args], cwd=repo_path, check=True, capture_output=True)
 
 
-def _init_repo(repo_path: Path, *, conflicting: bool, branch: str = "main") -> None:
-    merge_branch = _MERGE_BRANCH if branch == "main" else f"{branch}_{_MERGE_BRANCH}"  # a leaf merges its derived branch
+def _init_repo(repo_path: Path, *, conflicting: bool, branch: str = "main", merge_branch: str | None = None) -> None:
+    merge_branch = merge_branch or _MERGE_BRANCH
     repo_path.mkdir(parents=True, exist_ok=True)
     target = repo_path / "prose.txt"
 
@@ -117,7 +117,7 @@ def refused_merge(tmp_path):
     root_path = tmp_path / "project"
     leaf_path = root_path / "deps" / "leaf"
     _init_repo(root_path, conflicting=True)
-    _init_repo(leaf_path, conflicting=False, branch="project")
+    _init_repo(leaf_path, conflicting=False, merge_branch=f"project_{_MERGE_BRANCH}")  # a shared leaf merges its derived branch, on its own main
     (root_path / ".gitignore").write_text("deps/\n", encoding="utf-8")
     _git(root_path, "add", "-A")
     _git(root_path, "commit", "-m", "ignore nested repo")
@@ -125,7 +125,7 @@ def refused_merge(tmp_path):
     tree = WorkingGitTree()
     tree.add(_entry("root", "project", NodeType.ROOT, None, root_path, root_path))
     tree.add(
-        _entry("root:deps/leaf", "leaf", NodeType.LEAF, "root", leaf_path, root_path, "project")
+        _entry("root:deps/leaf", "leaf", NodeType.LEAF, "root", leaf_path, root_path, "main")
     )
     tree.recompute_tree_state()
     assert tree.is_ready()

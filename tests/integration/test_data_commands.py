@@ -97,7 +97,7 @@ def test_push_publishes_each_output_before_its_git_push_and_never_an_input(tmp_p
     order = [(method, label) for method, label, _ in fake.calls if method in ("publish", "git push")]
     assert order.index(("publish", OUTPUT)) < order.index(("git push", "results"))
     assert fake.asked("publish", INPUT) == []
-    assert fake.asked("publish", OUTPUT) == [{"revisions": ("twin",)}]
+    assert fake.asked("publish", OUTPUT) == [{"revisions": ("main",)}]
     assert tree.remote_head("results") == git(root / "results", "rev-parse", "HEAD")
 
 

@@ -455,7 +455,7 @@ class TestCgsDocumentValid:
                     "github:owner/demo",
                     {
                         "repository": "gitlab:group/subgroup/library",
-                        "branch": "release",
+                        "default_branch": "release",
                         "fallback_branch": "stable",
                         "access_protocol": "https",
                         "relative_path": "vendor/library",
@@ -496,7 +496,7 @@ class TestCgsDocumentValid:
                     "github:owner/demo",
                     {
                         "repository": "gitlab:group/library",
-                        "branch": "release",
+                        "default_branch": "release",
                         "fallback_branch": "stable",
                         "access_protocol": "https",
                         "relative_path": "vendor/library",
@@ -626,7 +626,7 @@ class TestCgsDocumentValid:
 
         repository = {
             "repository": identifier,
-            "branch": "branch-does-not-need-to-exist",
+            "default_branch": "branch-does-not-need-to-exist",
             "tag": "tag-does-not-need-to-exist",
             **overrides,
         }
@@ -641,7 +641,7 @@ class TestCgsDocumentValid:
         reloaded = CgsDocument.from_toml(output)
 
         assert tree_document.to_dict() == document.to_dict()
-        assert reloaded.repos[0]["branch"] == "branch-does-not-need-to-exist"
+        assert reloaded.repos[0]["default_branch"] == "branch-does-not-need-to-exist"
         assert reloaded.repos[0]["tag"] == "tag-does-not-need-to-exist"
 
     def test_from_toml_parses_install_cgs(self):
