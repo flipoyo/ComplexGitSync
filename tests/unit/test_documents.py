@@ -462,7 +462,7 @@ class TestCgsDocumentValid:
                         "nested_config": "disabled",
                         "remote_name": "origin",
                     },
-                    {"repository": "codeberg:GX4G/GX4G", "tag": "v2.0.0"},
+                    {"repository": "codeberg:GX4G/GX4G", "default_branch": "v2.0.0"},
                     {
                         "repository": "custom:team/tool",
                         "gitprovider_url": "https://git.example.test",
@@ -484,7 +484,7 @@ class TestCgsDocumentValid:
         assert authoring["repos"][0] == "github:owner/demo"
         assert authoring["repos"][2] == {
             "repository": "codeberg:GX4G/GX4G",
-            "tag": "v2.0.0",
+            "default_branch": "v2.0.0",  # a tag is refused on a dependency (PinToolVersion P1): the typed name is a branch
         }
         assert "format_version" not in authoring["document"]
 
@@ -502,7 +502,7 @@ class TestCgsDocumentValid:
                         "relative_path": "vendor/library",
                         "nested_config": "disabled",
                     },
-                    {"repository": "codeberg:GX4G/GX4G", "tag": "v2.0.0"},
+                    {"repository": "codeberg:GX4G/GX4G", "default_branch": "v2.0.0"},
                 ],
             }
         )

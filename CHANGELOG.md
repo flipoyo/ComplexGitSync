@@ -1,5 +1,12 @@
 # Changelog
 
+## 9.0.2 - 2026-12-02
+
+- **A `tag` on an entry of a `.cgs` is refused by name**, for every entry but the root, before anything is cloned. A tag on a
+  dependency does not keep a pin: it is lost without a warning after a fetch or a `checkout`, or fails at install. The root
+  keeps `tag`, and `release freeze` and `release load` are unchanged. To pin the tool to a version, type a release branch nobody
+  moves as its `default_branch`, with `private = true`. See *Pinning the tool to a version* in the user guide.
+
 ## 9.0.1 - 2026-12-02
 
 - **`merge --into` names the command that opens its target.** When the target is a project branch the root holds, locally or

@@ -37,6 +37,7 @@ from ..git_repo.git_repo import AccessProtocol, GitProvider, GitRepo
 from . import environment_spec
 from .config_document import ConfigDocument
 from .config_document_io import ConfigDocumentIOMixin
+from .entry_tag import EntryTag
 from .named_cgs import NamedCgs
 from .project_table import project_table_problems
 
@@ -583,6 +584,7 @@ class CgsDocument(ConfigDocument, ConfigDocumentIOMixin):
         elif not repos:
             errors.append("'repos' must contain at least one repository")
         else:
+            errors.extend(EntryTag.problems(repos, self.project_name))
             seen_identifiers: set[tuple[str, str, str]] = set()
             seen_relative_paths: set[str] = set()
             for idx, repo in enumerate(repos):
@@ -597,10 +599,8 @@ class CgsDocument(ConfigDocument, ConfigDocumentIOMixin):
                 # ignore it: unread, a 'pinned = true' would leave a shared repository
                 # in this project's own write scope, which is what 'private' prevents.
                 # 'writable = true' beside it is what makes such a repo private/local.
-                if "pinned" in repo:
-                    errors.append(f"repos[{idx}] uses the removed key 'pinned'; use 'private'")
-                if "branch" in repo:
-                    errors.append(f"repos[{idx}] uses the removed key 'branch'; use 'default_branch'")
+                for removed, use in (("pinned", "private"), ("branch", "default_branch")):
+                    errors.extend([f"repos[{idx}] uses the removed key '{removed}'; use '{use}'"] if removed in repo else [])
                 named = f"repos[{idx}] ({repo.get('gitprovider')}:{repo.get('project_owner_name')}/{repo.get('repo_name')})"
                 errors.extend(f"{named} {problem}" for problem in DataSpec.problems(repo))
 

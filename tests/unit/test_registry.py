@@ -104,12 +104,12 @@ default_branch = "main"
 project_owner_name = "owner"
 project_name = "demo"
 relative_path = "."
+tag = "v1.0.0"
 
 [[repos]]
 project_owner_name = "owner"
 project_name = "tagged-repo"
 relative_path = "deps/tagged-repo"
-tag = "v1.0.0"
 """.strip()
         + "\n",
         encoding="utf-8",
@@ -118,9 +118,11 @@ tag = "v1.0.0"
 
     registry = RegistryTranslator.from_cgs_document(document, config_path)
 
-    tagged_entry = registry.get("root:deps/tagged-repo")
+    # a tag is allowed on the root only (PinToolVersion P1); a dependency's entry that types one is refused by name
+    tagged_entry = registry.get("root")
     assert tagged_entry.target_ref_kind == RefKind.TAG
     assert tagged_entry.target_ref_name == "v1.0.0"
+    assert registry.get("root:deps/tagged-repo").target_ref_kind == RefKind.BRANCH
 
 
 def test_build_registry_from_cgs_document_rejects_duplicate_relative_paths(tmp_path):
