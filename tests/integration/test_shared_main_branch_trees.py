@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from ComplexGitSync import ComplexGitSyncClient
-from ComplexGitSync.errors import ConfigValidationError
+from ComplexGitSync.errors import ConfigValidationError, GitSyncError
 from ComplexGitSync.orchestre.installer import Installer
 from ComplexGitSync.tree.cgs_format import CgsDocument
 from ComplexGitSync.tree.old_main_line import OldMainLine
@@ -115,3 +115,65 @@ def test_an_old_project_branch_that_main_already_holds_is_not_reported(caw):
     _git(lib, "branch", "cawaqs", "main")
 
     assert OldMainLine.lines(client.get_dependency_registry(), client.git_runner) == []
+
+
+# --- MergeIntoOpenLine: the refusal names the command that opens the line ------------------------------------------
+
+
+def _refusal(client, target):
+    with pytest.raises(GitSyncError) as refused:
+        client.merge_into("4X", target)
+    return str(refused.value)
+
+
+def test_the_refusal_of_a_line_the_tree_never_opened_names_the_one_command_that_opens_it(caw):
+    client, root, lib = caw
+
+    said = _refusal(client, "main")
+
+    assert said.count("cgitsync branch create main") == 1
+    assert _git(root, "branch", "--show-current") == "4X"  # nothing moved
+    assert "main" not in _git(root, "branch", "--format=%(refname:short)").split()
+
+
+def test_the_command_the_refusal_names_opens_the_line_and_the_merge_then_runs(caw):
+    client, root, lib = caw
+    assert "cgitsync branch create main" in _refusal(client, "main")
+
+    client.branch("main")
+    client.merge_into("4X", "main")
+
+    assert (lib / "dev.txt").is_file() and _git(root, "branch", "--show-current") == "main"
+
+
+def test_a_target_the_root_does_not_hold_keeps_the_typing_mistake_wording_and_creates_nothing(caw):
+    client, root, lib = caw
+    before = _git(lib, "branch", "--format=%(refname:short)")
+
+    said = _refusal(client, "mian")
+
+    assert "branch create" not in said and "typing mistake" in said
+    assert _git(lib, "branch", "--format=%(refname:short)") == before
+
+
+def test_a_root_that_holds_the_remotes_main_still_gets_the_one_command(caw):
+    client, root, lib = caw
+    _git(root, "fetch", "-q", "origin", "main:refs/remotes/origin/main")  # a clone that holds the remote's main, as a full clone does
+
+    said = _refusal(client, "main")
+
+    assert said.count("cgitsync branch create main") == 1
+
+
+def test_the_dry_run_prints_the_same_note(caw, capsys):
+    from ComplexGitSync.cli.expert import _execute_merge_into
+
+    client, root, lib = caw
+    _git(root, "fetch", "-q", "origin", "main:refs/remotes/origin/main")  # the root holds the remote's main, as a full clone does
+
+    _execute_merge_into(
+        client, scope_value="writable", source_branch="4X", target_branch="main",
+        private=False, all_writable=False, ff_only=False, no_ff=False, dry_run=True,
+    )
+
+    assert "'cgitsync branch create main' opens it in every repository" in capsys.readouterr().out

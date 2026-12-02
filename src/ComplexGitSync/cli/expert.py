@@ -2117,6 +2117,9 @@ def _execute_merge_into(
                     print(f"  {row.name}: " + (f"no local branch {row.target!r}; create it from the remote with: " if row.status == "no-local-target" else "the memory cannot follow: ") + row.hint)
                     continue
                 print(f"  {row.name}: {'share no commit' if row.status == 'unrelated' else listed or f'no branch {row.target!r}'}" + (f" ({row.hint})" if row.hint else ""))
+            root = client.get_dependency_registry().repos.get("root")
+            if root and any(r.name == root.name and r.status != "no-target" for r in plan) and any(r.status in ("no-target", "no-local-target") for r in blocked):
+                print(f"note: 'cgitsync branch create {target_branch}' opens it in every repository; then run this again.")
             print("note: nothing would be checked out and nothing would be merged.")
         print(_format_tree_state_line(client.get_tree_state()))
         return EXIT_OK

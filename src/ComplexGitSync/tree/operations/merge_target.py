@@ -65,15 +65,35 @@ class MergeTarget:
         return f"its memory has no branch {source!r}; 'cgitsync memory branch --project-branch {source_branch}' creates it"
 
     @staticmethod
-    def refuse(target_branch: str, plans: list) -> None:
+    def opens(target_branch: str, plans: list, tree: WorkingGitTree, git_runner: GitRunner) -> str:
+        """The one command that opens *target_branch* in every repository, or ``""`` (MergeIntoOpenLine).
+
+        The tree can open it when the root holds it, locally, as a remote-tracking ref, or on its remote
+        (one read-only ``ls-remote``, on this refusal path only): a root with no such branch is a name
+        nobody made, as likely a typing mistake as a new branch, and is not offered this way.
+        """
+        root = GitTreeBranches(tree).root
+        plan = next((p for p in plans if root is not None and p.name == root.name), None)
+        held = plan is not None and plan.status != "no-target"
+        if plan is not None and not held:
+            url = git_runner.remote_get_url(root.absolute_path, root.remote_name or "origin")
+            try:
+                held = bool(url) and git_runner.remote_branch_sha(url, plan.target) is not None
+            except GitSyncError:
+                held = False  # offline: no answer is not a yes
+        return f"Run 'cgitsync branch create {target_branch}' to open it in every repository, then run this again. " if held else ""
+
+    @staticmethod
+    def refuse(target_branch: str, plans: list, tree: WorkingGitTree, git_runner: GitRunner) -> None:
         """Raise the one refusal for every plan whose target is missing or only the remote's; nothing otherwise."""
+        opens = MergeTarget.opens(target_branch, plans, tree, git_runner)
         missing = [plan for plan in plans if plan.status == "no-target"]
         if missing:
             named = "; ".join(f"{plan.name}: no branch {plan.target!r}" + (f" ({plan.hint})" if plan.hint else "") for plan in missing)
             raise GitSyncError(
                 f"merge --into {target_branch}: refused, and nothing was changed. {named}. "
-                "Create the branch where the work is, then run this again — this command "
-                "never creates its own target, because a branch that is not there is as "
+                + (opens or "Create the branch where the work is, then run this again. ")
+                + "This command never creates its own target, because a branch that is not there is as "
                 "likely to be a typing mistake as a new branch."
             )
         stranded = [plan for plan in plans if plan.status == "memory-cannot-follow"]
@@ -89,6 +109,6 @@ class MergeTarget:
             raise GitSyncError(
                 f"merge --into {target_branch}: refused, and nothing was changed. {len(remote_only)} "
                 f"repositor{'y has' if len(remote_only) == 1 else 'ies have'} no local branch for the target, only the "
-                f"remote's. Create each one from the remote, then run this again:\n{commands}\n"
+                f"remote's. {opens}Or create each one from the remote, then run this again:\n{commands}\n"
                 "This command never creates its own target."
             )

@@ -466,7 +466,7 @@ class MergeOperation:
                 + "; ".join(blocked + unrelated) + (MERGE_RESOLVE_HINT if blocked else "")
             )
 
-        MergeTarget.refuse(target_branch, plans)
+        MergeTarget.refuse(target_branch, plans, tree, git_runner)
 
         for plan in plans:
             if plan.status == "no-source":

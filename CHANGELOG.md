@@ -1,5 +1,12 @@
 # Changelog
 
+## 9.0.1 - 2026-12-02
+
+- **`merge --into` names the command that opens its target.** When the target is a project branch the root holds, locally or
+  on its remote, and some repositories have not made their own branch for it, the refusal says once for the whole tree:
+  `cgitsync branch create <target>`, then run the merge again. `--dry-run` prints the same note. A target the root holds
+  nowhere keeps its typing-mistake wording and offers nothing. `merge --into` still creates no branch.
+
 ## 9.0.0 - 2026-12-02
 
 **Breaking: the branch a shared repository is on changes.** `main` is shared by every project that uses a repository and is
