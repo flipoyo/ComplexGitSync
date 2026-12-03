@@ -28,7 +28,7 @@ from ..tree.workspace_lock import WorkspaceLock
 WRITING_METHODS = (
     "pull", "pull_force", "restart", "refresh_private", "autofix", "checkout", "branch", "close_branch", "delete_branch", "commit",
     "merge", "merge_into", "merge_resolve", "merge_resolve_all", "add", "remove", "push", "tag", "git",
-    "freeze_release", "freeze", "load_release", "memory_push", "memory_reboot", "memory_merge",
+    "branch_adopt", "freeze_release", "freeze", "load_release", "memory_push", "memory_reboot", "memory_merge",
     "memory_adopt", "memory_migrate", "memory_branch", "memory_setup", "self_history_add", "self_history_adopt",
 )
 

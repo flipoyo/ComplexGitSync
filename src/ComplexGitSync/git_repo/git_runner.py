@@ -17,7 +17,7 @@ import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 from urllib.parse import urlsplit
 
 from .git_repo import SyncState
@@ -396,10 +396,11 @@ class GitRunnerProtocol(Protocol):
         allow_unrelated: bool = False,
         user_name: str | None = None,
         user_email: str | None = None,
+        strategy_option: Literal["ours", "theirs"] | None = None,
     ) -> None: ...
 
     def can_merge_cleanly(
-        self, repo_path: Path | str, ref_name: str, *, into: str | None = None
+        self, repo_path: Path | str, ref_name: str, *, into: str | None = None, strategy_option: Literal["ours", "theirs"] | None = None
     ) -> MergeCheckResult: ...
 
     def is_ancestor(self, repo_path: Path | str, ancestor: str, descendant: str) -> bool: ...
@@ -1110,6 +1111,7 @@ class GitRunner:
         allow_unrelated: bool = False,
         user_name: str | None = None,
         user_email: str | None = None,
+        strategy_option: Literal["ours", "theirs"] | None = None,
     ) -> None:
         """Merge *ref_name* into the current branch of *repo_path* (``git merge``).
 
@@ -1140,13 +1142,14 @@ class GitRunner:
             args.append("--no-ff")
         if allow_unrelated:
             args.append("--allow-unrelated-histories")
+        args.extend(["-X", strategy_option] if strategy_option else [])
         if message is not None:
             args.extend(["-m", message])
         args.append(resolved_ref)
         self._run(*args, cwd=repo_path)
 
     def can_merge_cleanly(
-        self, repo_path: Path | str, ref_name: str, *, into: str | None = None, remote: str = "origin"
+        self, repo_path: Path | str, ref_name: str, *, into: str | None = None, remote: str = "origin", strategy_option: Literal["ours", "theirs"] | None = None
     ) -> MergeCheckResult:
         """Whether merging *ref_name* would apply without a conflict.
 
@@ -1175,19 +1178,16 @@ class GitRunner:
         an answer rather than a decoding error. ``<<<<<<<`` is ASCII, so
         searching the bytes for it is exact regardless of what surrounds it.
 
-        A repository that cannot name *ref_name*, or shares no history with
-        it, is not "clean" — it is unmergeable, and the caller gets
-        ``is_clean=False`` rather than an exception, because this is a
-        question, not an operation. The same applies to any unexpected failure
-        of either form: unmergeable, never assumed clean. Such a repository
-        conflicts without naming a file, so the path list comes back empty.
+        A repository that cannot name *ref_name*, shares no history with it, or fails either form unexpectedly
+        is unmergeable (``is_clean=False``, no paths), never assumed clean: this is a question, not an operation.
+
+        *strategy_option* asks it of ``git merge -X``; older Git cannot, so it says ``is_clean=False``.
         """
         head = into or self.current_branch(repo_path) or "HEAD"
         resolved_ref = self.resolve_merge_ref(repo_path, ref_name, remote=remote)
 
-        modern = self._query(
-            "merge-tree", "--write-tree", "--name-only", head, resolved_ref, cwd=repo_path
-        )
+        option = ["-X", strategy_option] if strategy_option else []
+        modern = self._query("merge-tree", "--write-tree", "--name-only", *option, head, resolved_ref, cwd=repo_path)
         if modern.returncode == 0:
             return MergeCheckResult(is_clean=True, conflicting_paths=[])
         if modern.returncode == 1 and modern.stdout.strip():
@@ -1198,7 +1198,7 @@ class GitRunner:
         # (exit 129 before 2.38, where --write-tree does not exist), a bad
         # ref — means fall through and ask the way old Git understands.
         base = self._query("merge-base", head, resolved_ref, cwd=repo_path)
-        if base.returncode != 0 or not base.stdout.strip():
+        if strategy_option or base.returncode != 0 or not base.stdout.strip():
             return MergeCheckResult(is_clean=False, conflicting_paths=[])
         legacy = self._query_bytes(
             "merge-tree", base.stdout.strip(), head, resolved_ref, cwd=repo_path

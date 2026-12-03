@@ -464,12 +464,20 @@ def test_status_json_says_the_upstream_is_not_configured(cloned_workspace, tmp_p
     assert entry["sync"].startswith("diverged")
 
 
+def _adopt_checked_out_branch(cloned_workspace) -> Path:
+    """The checkout above was made by hand, so `push` refuses the tree (BRANCH_DRIFT): take the live branch back first."""
+    assert cli_main(["branch", "adopt", "--apply", "--gts", str(cloned_workspace["snapshot"])]) == 0
+    return _latest_gts(cloned_workspace["repo"])
+
+
 def test_push_refuses_a_diverged_branch_with_no_upstream_before_pushing(cloned_workspace, tmp_path, capsys):
     repo = _untracked_local_twin(cloned_workspace, tmp_path, remote_commits=1, local_commits=1)
     remote = cloned_workspace["remote"]
     before = _run_git(remote, "rev-parse", "alpha")
+    snapshot = _adopt_checked_out_branch(cloned_workspace)
+    capsys.readouterr()
 
-    assert cli_main(["push", "--gts", str(cloned_workspace["snapshot"])]) != 0
+    assert cli_main(["push", "--gts", str(snapshot)]) != 0
 
     err = capsys.readouterr().err
     assert "diverged from origin/alpha" in err, err
@@ -479,8 +487,10 @@ def test_push_refuses_a_diverged_branch_with_no_upstream_before_pushing(cloned_w
 
 def test_push_refuses_a_behind_branch_with_no_upstream_and_names_pull(cloned_workspace, tmp_path, capsys):
     _untracked_local_twin(cloned_workspace, tmp_path, remote_commits=1, local_commits=0)
+    snapshot = _adopt_checked_out_branch(cloned_workspace)
+    capsys.readouterr()
 
-    assert cli_main(["push", "--gts", str(cloned_workspace["snapshot"])]) != 0
+    assert cli_main(["push", "--gts", str(snapshot)]) != 0
 
     assert "behind origin/alpha by 1" in capsys.readouterr().err
 

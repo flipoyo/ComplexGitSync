@@ -2,7 +2,7 @@
 
 Ring: 2
 Contract: Push, tag and release across the tree, leaf-first.
-Imports: address_guard, data_command, data_guard, errors, git_repo, git_tree, orchestre, outcome, partial_failure, preflight, restart
+Imports: address_guard, data_command, data_guard, errors, git_repo, git_tree, orchestre, outcome, partial_failure, preflight, push_outcome, restart
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ from .encryption_guard import EncryptionGuard
 from .outcome import RepoOutcome
 from .partial_failure import TreeSweep
 from .preflight import Preflight
+from .push_outcome import PushNotComplete, PushOutcome
 from .restart import RestartOperation
 
 
@@ -47,32 +48,29 @@ class PushOperation:
         force_access_protocol: AccessProtocol | None = None,
         scope: RepoScope = RepoScope.PROJECT,
         data: DataGuard | None = None,
-    ) -> tuple[RepoOutcome, ...]:
+    ) -> tuple[PushOutcome, ...]:
         """Push all repos to their remotes, leaf-first.
 
-        Requires a ``READY`` tree; raises :exc:`~.errors.TreeNotReadyError`
-        otherwise.  After a successful execution the tree remains ``READY``.
+        Requires a ``READY`` tree (:exc:`~.errors.TreeNotReadyError` otherwise).
 
         The remote and branch used for each push are taken from
         ``repo.remote_name`` (defaulting to ``"origin"``) and
         ``repo.resolved_ref_name`` — unless that names a tag, which is never
-        pushed as a branch: the branch Git has checked out is pushed instead,
-        and a repository detached on a tag is refused before anything is
-        pushed (ReleaseTags WP4).
+        pushed: the checked-out branch is pushed instead, and a repository
+        detached on a tag is refused before any push (ReleaseTags WP4).
 
-        *force_access_protocol*, when given, rewrites each repo's remote to
-        that protocol before pushing (``--force-protocol`` on ``push``).
+        *force_access_protocol* rewrites each remote first (``--force-protocol``).
 
         With *data*, each data repository in scope that is not an input has
         its data published, and the remote verified to hold it, before its
         refs; one that fails either keeps its refs unpushed. A pointer naming data found nowhere refuses the whole push
-        before any repository moves. The changed-data check is the caller's,
-        since it must run before anything at all is written.
+        before any repository moves; the changed-data check is the caller's.
 
-        Returns one :class:`RepoOutcome` per repository pushed. ``acted`` is
-        ``False`` for a repository that had nothing new to send — its branch
-        was already level with its upstream — which is the common reason a push
-        across a whole tree appears to do nothing.
+        Returns one :class:`PushOutcome` per planned repository; ``acted`` is
+        true only when the remote-tracking ref moved. Every repository is
+        tried: a ``GitSyncError`` (data included) ends as its ``failed``
+        outcome, a recorded branch not checked out is ``skipped``, and then
+        :exc:`PushNotComplete` carries every outcome (D6).
         """
         Preflight.assert_ready(tree)
         Preflight.run_preflight_checks(
@@ -91,43 +89,41 @@ class PushOperation:
         if data is not None:
             data.assert_pushable(tree, scope=scope)
 
-        def push_one(repo: WorkingRepo) -> RepoOutcome:
+        def push_one(repo: WorkingRepo) -> PushOutcome:
             remote = repo.remote_name or "origin"
-            RestartOperation.rewrite_remote_if_forced(git_runner, repo, remote, force_access_protocol)
-            # Before the push, not after: ``push -u`` can only write the
-            # remote-tracking ref the upstream resolves through if the refspec
-            # already maps the branch being pushed.
-            RestartOperation.repair_fetch_refspec(git_runner, repo, remote)
             current_branch, ref_name = refs[repo.repo_id]
-            set_upstream = False
-            if ref_name is not None and current_branch == ref_name:
-                set_upstream = not git_runner.has_upstream(repo.absolute_path)
-            # Read before pushing: afterwards the branch is level with its
-            # upstream either way, so the count that says whether this push
-            # carried anything only exists now.
-            ahead = Preflight.commits_ahead_of_upstream(git_runner, repo)
-            if data is not None and repo.data is not None and not data.is_input(repo):
-                # The data first: a pointer never reaches the Git remote ahead of what it names.
-                data.publish(repo, DataCommand.PUSH, ref_name or "HEAD")
-                data.verify(repo, DataCommand.PUSH, ref_name or "HEAD")
-            git_runner.push(
-                repo.absolute_path,
-                remote=remote,
-                ref_name=ref_name,
-                set_upstream=set_upstream,
-            )
-            repo.commit_sha = git_runner.rev_parse_head(repo.absolute_path)
             target = f"{remote}/{ref_name}" if ref_name else remote
-            if set_upstream:
-                return RepoOutcome(name=repo.name, acted=True, detail=f"{target} (upstream set)")
-            if ahead is None:
-                return RepoOutcome(name=repo.name, acted=True, detail=target)
-            if ahead == 0:
-                return RepoOutcome(name=repo.name, acted=False, detail=f"{target} already up to date")
-            return RepoOutcome(name=repo.name, acted=True, detail=f"{target} (+{ahead})")
+            made = {"repo_id": repo.repo_id, "branch": ref_name, "remote": remote}
+            if ref_name is not None and current_branch is not None and current_branch != ref_name:
+                why = f"recorded branch '{ref_name}' is not the checked-out branch '{current_branch}'"
+                return PushOutcome(name=repo.name, detail=why, result="skipped", reason=why, **made)
+            try:
+                RestartOperation.rewrite_remote_if_forced(git_runner, repo, remote, force_access_protocol)
+                # Before the push: ``push -u`` needs the refspec to map the branch.
+                RestartOperation.repair_fetch_refspec(git_runner, repo, remote)
+                set_upstream = ref_name is not None and not git_runner.has_upstream(repo.absolute_path)
+                tracking = f"refs/remotes/{remote}/{ref_name}"
+                # Read before pushing: the remote moved only if this ref differs afterwards.
+                before = git_runner.ref_sha(repo.absolute_path, tracking) if ref_name else None
+                ahead = Preflight.commits_ahead_of_upstream(git_runner, repo)
+                if data is not None and repo.data is not None and not data.is_input(repo):
+                    # The data first: a pointer never reaches the Git remote ahead of what it names.
+                    data.publish(repo, DataCommand.PUSH, ref_name or "HEAD")
+                    data.verify(repo, DataCommand.PUSH, ref_name or "HEAD")
+                git_runner.push(repo.absolute_path, remote=remote, ref_name=ref_name, set_upstream=set_upstream)
+                after = git_runner.ref_sha(repo.absolute_path, tracking) if ref_name else None
+            except GitSyncError as exc:
+                return PushOutcome(name=repo.name, detail=str(exc), result="failed", reason=str(exc), **made)
+            repo.commit_sha = git_runner.rev_parse_head(repo.absolute_path)
+            if before is not None and before == after:
+                return PushOutcome(name=repo.name, detail=f"{target} already up to date", result="up-to-date", **made)
+            note = " (upstream set)" if set_upstream else f" (+{ahead})" if ahead else ""
+            return PushOutcome(name=repo.name, detail=target + note, result="pushed", **made)
 
-        outcomes = TreeSweep.run("push", repos, push_one, retry="cgitsync push")
+        outcomes = tuple(push_one(repo) for repo in repos)
         tree.recompute_tree_state()
+        if any(o.result in ("skipped", "failed") for o in outcomes):
+            raise PushNotComplete.of(outcomes, repos)
         return outcomes
 
     @staticmethod

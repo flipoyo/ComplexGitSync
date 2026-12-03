@@ -17,6 +17,7 @@ from ComplexGitSync.cli import data_notice
 from ComplexGitSync.errors import GitSyncError
 from ComplexGitSync.git_repo.data_runner import DataRun, DataRunner
 from ComplexGitSync.orchestre.installer import Installer
+from ComplexGitSync.tree.branch_drift import BranchDrift
 from ComplexGitSync.tree.data_result import DataStatus
 from ComplexGitSync.tree.dvc_backend import DvcBackend
 from ComplexGitSync.tree.settings import UseCase
@@ -162,6 +163,9 @@ def test_push_judges_the_branch_it_sends_not_the_one_checked_out(tmp_path, monke
     _git(root, "checkout", "-q", "other")
     data = root / "data-repo"
     _git(data, "checkout", "-qb", "twin_other")  # the whole tree switched alike, so no alignment check stops it
+    # A tree switched by hand is refused as a whole by the drift guard (P7); this tests what the push
+    # operation itself judges, so the guard is held off here.
+    monkeypatch.setattr(BranchDrift, "guard", staticmethod(lambda *args, **kwargs: None))
 
     with pytest.raises(GitSyncError, match=r"in the commits to push: pixi\.toml:1 \(an IPv4 address\)"):
         client.push()

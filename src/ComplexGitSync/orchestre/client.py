@@ -5,7 +5,7 @@ Contract: hold one client's state (registry, runner, clock, the last results a
     caller reads back) and expose every public method unchanged, each
     delegating to the collaborator that owns it; keep the private helpers that
     several collaborators share, and the ones tests reach through the client.
-Imports: auth_hints, autofix, cgs_format, clone_guard, command_run_logger, data_commands, data_result, discovery, discovery_commands, document_loader, environment_commands, errors, git_branch, git_probes, git_repo, git_runner, git_tree, git_tree_branch, gitignore_sync, installer, memory, memory_commands, memory_setup, operations, orchestre, release_commands, reporting, reports, runtime_state_store, status_render, tree_commands, tree, universal_clock, version_commands, workspace_locking
+Imports: auth_hints, autofix, cgs_format, clone_guard, command_run_logger, data_commands, data_result, discovery, discovery_commands, document_loader, drift_commands, environment_commands, errors, git_branch, git_probes, git_repo, git_runner, git_tree, git_tree_branch, gitignore_sync, installer, memory, memory_commands, memory_setup, merge_note, operations, orchestre, push_report, release_commands, reporting, reports, runtime_state_store, status_render, tree_commands, tree, universal_clock, version_commands, workspace_locking
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from ..errors import (
     ComplexGitSyncError,
@@ -32,6 +32,7 @@ from ..tree.discovery import ImportSubmodulesReport
 
 if TYPE_CHECKING:
     from ..tree.autofix import RepairOutcome
+    from ..tree.operations.branch_adopt import AdoptPlan
 from ..git_repo.git_repo import (
     AccessProtocol,
     DiscoveryState,
@@ -93,13 +94,16 @@ from .command_run_logger import CommandRunLogger
 from .data_commands import DataCommands
 from .discovery_commands import DiscoveryCommands
 from .document_loader import DocumentLoader
+from .drift_commands import DriftCommands
 from .environment_commands import EnvironmentCommands
 from .git_probes import GitProbes
 from .gitignore_sync import GitignoreSync
 from .installer import Installer
 from .memory_commands import MemoryCommands
 from .memory_setup import MemorySetup
+from .merge_note import MergeNote
 from .orchestre import Orchestre
+from .push_report import PushReport
 from .release_commands import ReleaseCommands, ReleaseLoad
 from .reporting import Reporting
 from .reports import (
@@ -541,9 +545,10 @@ class ComplexGitSyncClient:
         stage_all: bool = True,
         private: bool = False,
         all_writable: bool = False,
+        owner_override: str | None = None,
     ) -> WorkingGitTree:
-        """Commit changes across the full tree, leaf-first."""
-        return self._tree_commands.commit(message, stage_all=stage_all, private=private, all_writable=all_writable)
+        """Commit changes across the full tree, leaf-first; *owner_override*, a reason, skips the pair gate and only it."""
+        return self._tree_commands.commit(message, stage_all=stage_all, private=private, all_writable=all_writable, owner_override=owner_override)
 
     def merge(
         self,
@@ -553,9 +558,10 @@ class ComplexGitSyncClient:
         all_writable: bool = False,
         ff_only: bool = False,
         no_ff: bool = False,
+        strategy_option: Literal["ours", "theirs"] | None = None,
     ) -> tuple[tuple[str, str], ...]:
         """Merge *project_branch* into the tree's current branch, leaf-first."""
-        return self._tree_commands.merge(project_branch, private=private, all_writable=all_writable, ff_only=ff_only, no_ff=no_ff)
+        return self._tree_commands.merge(project_branch, private=private, all_writable=all_writable, ff_only=ff_only, no_ff=no_ff, strategy_option=strategy_option)
 
     def merge_into(
         self,
@@ -566,9 +572,10 @@ class ComplexGitSyncClient:
         all_writable: bool = False,
         ff_only: bool = False,
         no_ff: bool = False,
+        strategy_option: Literal["ours", "theirs"] | None = None,
     ) -> tuple[Any, ...]:
         """Check out *target_branch* and merge *source_branch* into it."""
-        return self._tree_commands.merge_into(source_branch, target_branch, private=private, all_writable=all_writable, ff_only=ff_only, no_ff=no_ff)
+        return self._tree_commands.merge_into(source_branch, target_branch, private=private, all_writable=all_writable, ff_only=ff_only, no_ff=no_ff, strategy_option=strategy_option)
 
     def merge_into_plan(
         self,
@@ -577,9 +584,14 @@ class ComplexGitSyncClient:
         *,
         private: bool = False,
         all_writable: bool = False,
+        strategy_option: Literal["ours", "theirs"] | None = None,
     ) -> tuple[Any, ...]:
         """What :meth:`merge_into` would do, in order, without doing it."""
-        return self._tree_commands.merge_into_plan(source_branch, target_branch, private=private, all_writable=all_writable)
+        return self._tree_commands.merge_into_plan(source_branch, target_branch, private=private, all_writable=all_writable, strategy_option=strategy_option)
+
+    def merge_left_behind_note(self, source_branch: str, target_branch: str, *, private: bool = False, all_writable: bool = False) -> str | None:
+        """The note a plain ``merge --into`` prints for private/local repositories it leaves on *source_branch*, or ``None``."""
+        return MergeNote.for_run(self, source_branch, target_branch, private=private, all_writable=all_writable)
 
     def build_installed_from(self, branch: str) -> str | None:
         """Which ComplexGitSync version *branch* holds, when this tree is one."""
@@ -623,9 +635,10 @@ class ComplexGitSyncClient:
         *,
         private: bool = False,
         all_writable: bool = False,
+        strategy_option: Literal["ours", "theirs"] | None = None,
     ) -> tuple[tuple[str, str, str, tuple[Path, ...]], ...]:
         """What :meth:`merge` would do, in order, without doing it."""
-        return self._tree_commands.merge_plan(project_branch, private=private, all_writable=all_writable)
+        return self._tree_commands.merge_plan(project_branch, private=private, all_writable=all_writable, strategy_option=strategy_option)
 
     def add(
         self,
@@ -662,6 +675,14 @@ class ComplexGitSyncClient:
     def tag(self, tag_name: str, *, private: bool = False) -> WorkingGitTree:
         """Create and push *tag_name* across the full tree, leaf-first."""
         return self._tree_commands.tag(tag_name, private=private)
+
+    def branch_adopt(self, *, apply: bool = False) -> AdoptPlan:
+        """The plan to take the branches checked out by hand into the snapshot; ``apply`` writes the ``.gts`` and the ledger entry."""
+        return DriftCommands(self).branch_adopt(apply=apply)
+
+    def pending_self_history_note(self) -> str | None:
+        """One line when self-history records exist only in this Operating Space, else ``None``."""
+        return PushReport.pending_note(self)
 
     def git(
         self,

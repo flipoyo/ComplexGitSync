@@ -34,6 +34,7 @@ from ..status_render import (
     tree_branch_label,
     with_data_column,
 )
+from ..tree.branch_drift import BranchDrift
 from ..tree.git_tree import (
     ROOT_REPO_ID,
     ProjectTreeState,
@@ -51,6 +52,7 @@ from ..tree.gts_document import GtsDocument
 from ..tree.memory.pending import (
     PendingMemory,
 )
+from ..tree.memory.pending_self_history import PendingSelfHistory
 from ..tree.memory.repository import (
     MOUNT_PATH,
 )
@@ -149,6 +151,7 @@ class Reporting:
         ]
         crypt_probe = GitCrypt(self.client.git_runner)
         crypt = tuple(crypt_probe.state(entry.absolute_path) for entry in entries)
+        shown = BranchDrift.annotate(registry, branches, self.client.git_runner, entries, rows)
         memory_dirty = any(
             entry.relative_path == Path(MOUNT_PATH) and row[5] != "clean"
             for entry, row in zip(entries, rows, strict=True)
@@ -159,7 +162,7 @@ class Reporting:
             branch_label=tree_branch_label(
                 branches.tree_branch, detached=branches.is_detached
             ),
-            rows=rows,
+            rows=shown,
             counts=_status_summary_counts(rows),
             tree_state=build_tree_state(registry),
             incoherent=self._branch_incoherence(registry, branches),
@@ -230,6 +233,7 @@ class Reporting:
                 + ". Run 'cgitsync checkout <branch>' to put it back."
             )
         lines.extend([f"{finding.kind.severity}: {finding.describe()}" for finding in self._findings()] + NestedHint.status_lines(self.client.get_dependency_registry()))
+        lines.extend(filter(None, [PendingSelfHistory(self.client._workspace_root() / ".cgitsync").note()]))
         if any(row[2] != PROJECT_SCOPE_LABEL for row in rows):
             lines.append(SCOPE_LEGEND)
         if any(view.crypt):
@@ -253,19 +257,9 @@ class Reporting:
         registry: WorkingGitTree,
         branches: GitTreeBranches | None = None,
     ) -> list[str]:
-        """Repositories that are not on the branch the tree says they should be.
+        """Repositories not on the branch the tree says they should be (``GitTreeBranches``' rule).
 
-        ``status`` is the one command a user runs to ask whether the tree is
-        all right, and until this existed it could not see the most basic way
-        for it to be wrong: a root checked out with plain ``git`` leaves every
-        other repository behind, and the tree still reported ``READY``.
-
-        The rule itself is ``GitTreeBranches``', so a private/distant repo on
-        its own branch, and a private/local repo on its derived branch, are
-        both coherent rather than findings — the same answer ``checkout``
-        would give. A repository Git cannot answer for is skipped: this is a
-        report, and one unreadable repository must not cost the reader the
-        other six.
+        An unreadable repository is skipped: a report must not lose the other six to one.
         """
         branches = branches or GitTreeBranches(registry, self.client.git_runner)
         level = branches.level or DEFAULT_BRANCH

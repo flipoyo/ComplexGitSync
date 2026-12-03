@@ -14,7 +14,9 @@ from ComplexGitSync.orchestre import ComplexGitSyncClient
 
 
 def _cli(tree, capsys, *args):
-    code = cli_main([*args, "--gts", str(tree["snapshot"])])
+    """Run a command on the newest snapshot, as a session without ``--gts`` does: each command writes the next one."""
+    written = sorted((tree["root"] / ".cgitsync").rglob("*.gts"), key=lambda path: path.stat().st_mtime)
+    code = cli_main([*args, "--gts", str(written[-1] if written else tree["snapshot"])])
     return code, capsys.readouterr().out
 
 
@@ -46,6 +48,8 @@ def test_sections_2_3_5_and_7_look_merge_into_keep_the_memory_and_check(tmp_path
     # §3 --all: the configuration repository merges its derived branch; the memory has nothing left
     for key in ("conf", "memory"):
         _git(tree[key], "checkout", "demo")
+    code, out = _cli(tree, capsys, "branch", "adopt", "--apply")  # a hand checkout is refused by every write command until taken back
+    assert code == 0, out
     code, out = _cli(tree, capsys, "merge", "feature", "--all")
     assert code == 0, out
     assert "merged conf <- demo_feature" in out and "merged .memory" not in out

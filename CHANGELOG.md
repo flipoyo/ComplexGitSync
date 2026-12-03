@@ -1,5 +1,44 @@
 # Changelog
 
+## 9.1.0 - 2026-12-03
+
+**A stored-format change, released as a minor version by the owner's decision.** A `.gts` written by 9.1.0 is schema `1.2`.
+A `1.2` snapshot that holds a drifted node (see below) cannot be read by 9.0.2, which refuses it. A `1.1` snapshot from
+9.0.2 still loads here unchanged. HTBS pins `HT-BETA-v9.0.2`: do not mix the two versions on one Operating Space. The rule
+that a snapshot an older tool refuses is a major release is set aside for this one, because 9.0.2 has only just started, and
+that is the owner's exception.
+
+- **`commit --owner-override "<reason>"`** commits past the pair gate and past nothing else. The run prints
+  `pair gate skipped by the owner: <reason>`, and keeps the reason in the run log and in the ledger entry of the commit, never
+  in the commit message. A blank reason is refused. The commit-message policy, the staging and the branch check still apply.
+  The gate's own refusal never mentions the flag, and an agent never passes it.
+- **A refusal that says why.** The pair gate names a record that names the ticket but fails the role test, and which test;
+  `self-history add` refuses a record whose worker and orchestrator roles are the same, writing nothing.
+- **`merge --strategy-option ours|theirs`**, on `merge` and `merge --into`, settles every conflicting hunk for one side
+  (`git merge -X`). One value per run; the plan and the dry run state it for each repository, and a conflict it cannot settle
+  still blocks the merge. It cannot be combined with `--resolve`.
+- **`merge --into` names what it leaves behind.** The plain form and its dry run print one note naming the private/local
+  repositories still on the source line, and the command that finishes them (`--private`, or `--all` next time). Nothing
+  else about the plain form changes.
+- **`push` reports what it pushed.** Every planned repository is tried and logged as a `push_repo` event with its branch,
+  remote and result (`pushed`, `up-to-date`, `skipped`, `failed`). `pushed` counts only the repositories whose remote moved.
+  When one was skipped or failed, the run pushes every other repository, then ends in error (exit 1), naming each one not
+  pushed and why. It writes no State and no ledger entry. Before, a push of a branch the remote already held counted as pushed.
+- **A tree whose branches drifted is seen, refused and taken back.** A repository checked out on another branch than its
+  snapshot records, or detached, is shown by `status` as `[BRANCH-DRIFT]` and the tree is not `READY`. `commit`, `push`,
+  `merge`, `merge --into`, `tag` and `release freeze` now refuse such a tree before they touch anything, naming each node;
+  `add` and `status` still run. **`cgitsync branch adopt`** shows, node by node, what taking the live branches would change and
+  changes nothing; **`cgitsync branch adopt --apply`** writes them into a new `.gts` and a ledger entry (`branch-adopt`, from
+  the working tree). It runs no `checkout`, `merge` or `push`. A detached node, or a branch the remote lacks, is reported,
+  not taken, and ends the run in error.
+- **Pending self-history records are named.** When records exist only in this Operating Space and no `.self-history`
+  repository is adopted, `push` and `status` print one note: how many, and `cgitsync self-history adopt`.
+- For Python callers: `commit(owner_override=)`, `merge(strategy_option=)`, `merge_into(strategy_option=)`,
+  `merge_plan(strategy_option=)`, `merge_into_plan(strategy_option=)`, `merge_left_behind_note()`, `branch_adopt(apply=)`,
+  `pending_self_history_note()`; `push` raises `PushNotComplete` (its `outcomes`) and `last_write_outcomes` holds one
+  `PushOutcome` per repository; `SyncState.BRANCH_DRIFT`; the new classes `BranchDrift`, `BranchAdopt`, `GateFinding` and
+  `LeftBehind`.
+
 ## 9.0.2 - 2026-12-02
 
 - **A `tag` on an entry of a `.cgs` is refused by name**, for every entry but the root, before anything is cloned. A tag on a

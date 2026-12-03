@@ -548,7 +548,8 @@ class TestGitCommandCycleIntegration:
         client = ComplexGitSyncClient()
         client.load_gts(snapshot)
 
-        with pytest.raises(GitSyncError, match="detached HEAD state"):
+        # The drift guard (PairGateOwnerBypass, P7) names a detached node before the tag preflight is reached.
+        with pytest.raises(GitSyncError, match=r"tag refused, nothing was touched(?s:.*)\(detached at "):
             client.tag("v0.4.0")
 
 

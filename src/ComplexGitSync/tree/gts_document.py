@@ -56,6 +56,7 @@ from ..git_repo.git_repo import NodeType, RefKind, RepoLifecycleState
 from ..merkle import MerkleError, MerkleRoot
 from .config_document import ConfigDocument
 from .config_document_io import ConfigDocumentIOMixin
+from .snapshot_schema import SnapshotSchema
 
 # ============================================================
 #  Module-level constants and helpers GtsDocument depends on
@@ -131,7 +132,7 @@ class GtsDocument(ConfigDocument, ConfigDocumentIOMixin):
     """
 
     DOCUMENT_KIND = "gts"
-    CURRENT_SCHEMA_VERSION = "1.1"
+    CURRENT_SCHEMA_VERSION = SnapshotSchema.CURRENT
     HASH_ALGORITHM = "sha256"
 
     #: The hash contract is ``document.integrity_schema`` (``merkle``):
@@ -171,6 +172,7 @@ class GtsDocument(ConfigDocument, ConfigDocumentIOMixin):
     # 12.
     def validate(self) -> None:  # noqa: C901
         self._check_integrity_schema()  # first: a refusal by name, never masked by a field error
+        SnapshotSchema.check(self)
         errors: list[str] = []
 
         for key in self._REQUIRED_DOCUMENT_KEYS:
@@ -326,11 +328,9 @@ class GtsDocument(ConfigDocument, ConfigDocumentIOMixin):
         return value if isinstance(value, str) and value else None
 
     def _check_integrity_schema(self) -> None:
-        """Refuse, by name and before hashing, a schema this build does not read.
+        """Refuse, by name and before hashing, a schema this build does not read (SnapshotVersionGuard).
 
-        Hashing under rules a document was never written under reads as
-        "corrupt" (SnapshotVersionGuard). A document with no ``snapshot_hash``
-        is still being built and is hashed under the current schema.
+        A document with no ``snapshot_hash`` is still being built and is hashed under the current schema.
         """
         declared, newest = self.integrity_schema, MerkleRoot.SCHEMAS[-1]
         if declared is not None and declared > newest:

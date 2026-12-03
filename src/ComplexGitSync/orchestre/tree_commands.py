@@ -2,7 +2,7 @@
 
 Ring: 3
 Contract: The tree-wide Git commands: pull, checkout, commit, merge, push and their kin.
-Imports: __version__, auth_hints, autofix, client, commit_message, data_command, errors, git_branch, git_probes, git_repo, git_tree, git_tree_branch, operations, snapshot_resolver, ticket_gate
+Imports: __version__, auth_hints, autofix, client, commit_message, data_command, drift_commands, errors, git_branch, git_probes, git_repo, git_tree, git_tree_branch, operations, push_report, snapshot_resolver, ticket_gate
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import shutil
 import warnings
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from .. import __version__
 from ..errors import (
@@ -56,7 +56,9 @@ from ..tree.operations.new_branch import NewBranch
 from ..tree.snapshot_resolver import discover_cgshome
 from ..tree.ticket_gate import TicketGate
 from .auth_hints import AuthFailureHints
+from .drift_commands import DriftCommands
 from .git_probes import GitProbes
+from .push_report import PushReport
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .client import ComplexGitSyncClient
@@ -73,6 +75,10 @@ class TreeCommands:
 
     def __init__(self, client: ComplexGitSyncClient) -> None:
         self.client = client
+
+    def guard(self, command: str) -> None:
+        """Refuse *command* on a tree with a repository off its recorded branch, before anything moves."""
+        DriftCommands(self.client).guard(command)
 
     def pull(
         self,
@@ -551,6 +557,7 @@ class TreeCommands:
         stage_all: bool = True,
         private: bool = False,
         all_writable: bool = False,
+        owner_override: str | None = None,
     ) -> WorkingGitTree:
         """Commit changes across the full tree, leaf-first.
 
@@ -568,7 +575,11 @@ class TreeCommands:
         ``DevTickets/archive/`` without its orchestrator's self-history
         record is refused the same way, naming the ticket
         (:class:`~ComplexGitSync.tree.ticket_gate.TicketGate`, the pair rule).
+        *owner_override*, the owner's reason, skips that check and nothing else (printed, logged, never in the message).
         """
+        if owner_override is not None and not owner_override.strip():
+            raise GitSyncError("--owner-override needs a reason")
+        self.guard("commit")
         registry = self.client.get_dependency_registry()
         root_path = registry.get(ROOT_REPO_ID).absolute_path
         policy = CommitMessagePolicy.for_tree(root_path)
@@ -579,9 +590,12 @@ class TreeCommands:
         gate = TicketGate.for_tree(root_path)
         owner = gate.owning_path(repo.absolute_path for repo in iter_tree_leaf_first(registry, scope)) if gate else None
         if gate is not None and owner is not None:
-            porcelain = self.client.git_runner.status_porcelain(owner)
-            gate.require(TicketGate.added_paths(owner, porcelain, stage_all=stage_all))
-        self.client._log_event("commit_start", message=message, stage_all=stage_all, scope=scope.value)
+            if owner_override is None:
+                porcelain = self.client.git_runner.status_porcelain(owner)
+                gate.require(TicketGate.added_paths(owner, porcelain, stage_all=stage_all))
+            else:
+                print(f"pair gate skipped by the owner: {owner_override}")
+        self.client._log_event("commit_start", message=message, stage_all=stage_all, scope=scope.value, owner_override=owner_override)
         self.client.last_write_outcomes = GitProbes.as_write_outcomes(
             OperatingSpace(self.client.get_dependency_registry()).commit(
                 self.client.git_runner,
@@ -613,6 +627,7 @@ class TreeCommands:
         all_writable: bool = False,
         ff_only: bool = False,
         no_ff: bool = False,
+        strategy_option: Literal["ours", "theirs"] | None = None,
     ) -> tuple[tuple[str, str], ...]:
         """Merge *project_branch* into the tree's current branch, leaf-first.
 
@@ -641,7 +656,9 @@ class TreeCommands:
 
         Requires a ``READY`` registry; raises
         :exc:`~ComplexGitSync.errors.TreeNotReadyError` otherwise.
+        *strategy_option* (``ours`` or ``theirs``) is passed to ``git merge -X``.
         """
+        self.guard("merge")
         registry = self.client.get_dependency_registry()
         previous_state = registry.lifecycle_state
         scope = self.client._write_scope(registry, "merge", private, all_writable)
@@ -651,6 +668,7 @@ class TreeCommands:
             project_branch=project_branch,
             into_branch=into_branch,
             scope=scope.value,
+            strategy_option=strategy_option,
         )
         merged = OperatingSpace(self.client.get_dependency_registry()).merge(
             self.client.git_runner,
@@ -658,6 +676,7 @@ class TreeCommands:
             scope=scope,
             ff_only=ff_only,
             no_ff=no_ff,
+            strategy_option=strategy_option,
         )
         self.client._log_tree_transition(previous_state, registry.lifecycle_state, reason="merge")
         self.client.write_gts_snapshot(command_origin="merge")
@@ -678,6 +697,7 @@ class TreeCommands:
         all_writable: bool = False,
         ff_only: bool = False,
         no_ff: bool = False,
+        strategy_option: Literal["ours", "theirs"] | None = None,
     ) -> tuple[Any, ...]:
         """Check out *target_branch* and merge *source_branch* into it.
 
@@ -699,7 +719,9 @@ class TreeCommands:
 
         A State is written, as `checkout` writes one: the tree is on a
         different branch afterwards and nothing else would record it.
+        *strategy_option* (``ours`` or ``theirs``) is passed to ``git merge -X``.
         """
+        self.guard("merge --into")
         registry = self.client.get_dependency_registry()
         previous_state = registry.lifecycle_state
         scope = self.client._write_scope(registry, "merge", private, all_writable)
@@ -708,6 +730,7 @@ class TreeCommands:
             source_branch=source_branch,
             target_branch=target_branch,
             scope=scope.value,
+            strategy_option=strategy_option,
         )
         self._warn_if_build_changes(target_branch, offer_remedy=False)
         outcomes = OperatingSpace(self.client.get_dependency_registry()).merge_into(
@@ -717,6 +740,7 @@ class TreeCommands:
             scope=scope,
             ff_only=ff_only,
             no_ff=no_ff,
+            strategy_option=strategy_option,
         )
         self.client._log_tree_transition(
             previous_state, registry.lifecycle_state, reason="merge_into"
@@ -737,6 +761,7 @@ class TreeCommands:
         *,
         private: bool = False,
         all_writable: bool = False,
+        strategy_option: Literal["ours", "theirs"] | None = None,
     ) -> tuple[Any, ...]:
         """What :meth:`merge_into` would do, in order, without doing it.
 
@@ -755,6 +780,7 @@ class TreeCommands:
                 source_branch,
                 target_branch,
                 tree=registry,
+                strategy_option=strategy_option,
             )
             for repo in iter_tree_leaf_first(registry, scope)
         )
@@ -958,6 +984,7 @@ class TreeCommands:
         *,
         private: bool = False,
         all_writable: bool = False,
+        strategy_option: Literal["ours", "theirs"] | None = None,
     ) -> tuple[tuple[str, str, str, tuple[Path, ...]], ...]:
         """What :meth:`merge` would do, in order, without doing it.
 
@@ -985,6 +1012,7 @@ class TreeCommands:
                     self.client.git_runner,
                     project_branch,
                     tree=registry,
+                    strategy_option=strategy_option,
                 ),
             )
             for repo in iter_tree_leaf_first(registry, scope)
@@ -1101,7 +1129,10 @@ class TreeCommands:
         ``.agent/.local/.dev/DevTickets/archive/20260903_ProtocolSwitchOnPush_DevPlanTicket.md``. On a failure
         that looks like an auth problem, the error gains an actionable
         hint naming ``--force-protocol <the other one>``.
+
+        Every repository is tried and logged (``push_repo``); one not pushed ends the run in ``PushNotComplete``, no State written.
         """
+        self.guard("push")
         registry = self.client.get_dependency_registry()
         previous_state = registry.lifecycle_state
         scope = self.client._write_scope(registry, "push", private, all_writable)
@@ -1118,6 +1149,7 @@ class TreeCommands:
                 )
             )
         except GitSyncError as exc:
+            PushReport.on_error(self.client, exc)
             hint = AuthFailureHints.protocol_switch_hint(str(exc), command="push")
             if hint:  # a partial-failure report keeps its structure and gains the hint
                 raise (exc.with_hint(hint) if hasattr(exc, "with_hint") else GitSyncError(f"{exc}\n{hint}")) from exc
@@ -1129,7 +1161,7 @@ class TreeCommands:
         if self.client.source_path is not None:
             self.client.state_store.record_snapshot(self.client.source_path, snapshot_path)
         self.client._log_tree_transition(previous_state, registry.lifecycle_state, reason="push")
-        self.client._log_event("push_end", pushed=sum(1 for o in self.client.last_write_outcomes if o.acted))
+        PushReport.record(self.client, self.client.last_write_outcomes)
         return registry
 
     def tag(self, tag_name: str, *, private: bool = False) -> WorkingGitTree:
@@ -1138,6 +1170,7 @@ class TreeCommands:
         The runtime tree state is refreshed so the recorded tag target remains
         aligned with the synchronized repositories.
         """
+        self.guard("tag")
         registry = self.client.get_dependency_registry()
         previous_state = registry.lifecycle_state
         self.client._log_event("tag_start", tag_name=tag_name)

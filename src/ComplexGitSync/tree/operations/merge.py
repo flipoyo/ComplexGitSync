@@ -11,7 +11,7 @@ import warnings
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from ...errors import GitSyncError
 from ...git_repo.git_repo import (
@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 
 from .branch import BranchOperation
 from .memory_merge import MemoryMergeOperation
+from .merge_left_behind import LeftBehind
 from .merge_target import MergeTarget
 from .preflight import Preflight
 
@@ -51,6 +52,7 @@ class MergeIntoPlan:
     status: str
     conflicting_paths: tuple[Path, ...] = ()
     hint: str = ""  # how to put a refusal right (MergeIntoLocalTarget)
+    strategy_option: str | None = None  # git merge -X, on every plan of a run that has one
 
 #: What a repository's fate can be. ``fast-forward``, ``merge`` and ``kept``
 #: act; the rest do not. They are told apart because a fast-forward makes no
@@ -128,6 +130,7 @@ class MergeOperation:
         project_branch: str,
         *,
         tree: WorkingGitTree,
+        strategy_option: Literal["ours", "theirs"] | None = None,
     ) -> tuple[str, str, tuple[Path, ...]]:
         """What ``merge`` would do to *repo*, as ``(source_ref, status, paths)``.
 
@@ -150,7 +153,7 @@ class MergeOperation:
         history = MemoryMergeOperation.tree_status(repo, git_runner, source, fast_forward=True)
         if history is not None:
             return source, history, ()
-        check = git_runner.can_merge_cleanly(repo.absolute_path, source)
+        check = git_runner.can_merge_cleanly(repo.absolute_path, source, strategy_option=strategy_option)
         if not check.is_clean:
             return source, "conflicts", tuple(check.conflicting_paths)
         return source, "merge", ()
@@ -246,6 +249,7 @@ class MergeOperation:
         scope: RepoScope = RepoScope.PROJECT,
         ff_only: bool = False,
         no_ff: bool = False,
+        strategy_option: Literal["ours", "theirs"] | None = None,
     ) -> tuple[tuple[str, str], ...]:
         """Merge *project_branch* into each in-scope repository, leaf-first.
 
@@ -280,7 +284,7 @@ class MergeOperation:
         on_source: list[str] = []
         for repo in MergeOperation._iter_merge_scope_project_first(tree, scope):
             source, status, conflicts = MergeOperation.merge_status(
-                repo, git_runner, project_branch, tree=tree
+                repo, git_runner, project_branch, tree=tree, strategy_option=strategy_option
             )
             if status == "up-to-date":
                 continue
@@ -320,7 +324,7 @@ class MergeOperation:
             if kept:
                 MemoryMergeOperation.keep_in_tree(repo, git_runner, source)
             else:
-                git_runner.merge(repo.absolute_path, source, ff_only=ff_only, no_ff=no_ff)
+                git_runner.merge(repo.absolute_path, source, ff_only=ff_only, no_ff=no_ff, strategy_option=strategy_option)
             after = git_runner.rev_parse_head(repo.absolute_path)
             repo.commit_sha = after
             if before != after:
@@ -337,6 +341,7 @@ class MergeOperation:
         target_branch: str,
         *,
         tree: WorkingGitTree,
+        strategy_option: Literal["ours", "theirs"] | None = None,
     ) -> MergeIntoPlan:
         """What merging *source_branch* into *target_branch* would do to *repo*.
 
@@ -355,7 +360,7 @@ class MergeOperation:
         - ``fast-forward`` — the target is an ancestor of the source, so it only
           has to move.
         - ``merge`` — a real merge that applies cleanly.
-        - ``conflicts`` — with the paths git blamed, empty when it blamed none.
+        - ``conflicts`` — with the paths git blamed, empty when it blamed none (with *strategy_option*, only those ``-X`` cannot settle).
         - ``kept`` — the memory: its own side stays whole and the source is
           recorded as history (:meth:`MemoryMergeOperation.tree_status`); never a file-by-file
           merge, so never a conflict.
@@ -366,7 +371,7 @@ class MergeOperation:
         remote = repo.remote_name or "origin"
 
         def plan(status: str, paths: tuple[Path, ...] = (), hint: str = "") -> MergeIntoPlan:
-            return MergeIntoPlan(repo.name, source, target, status, paths, hint)
+            return MergeIntoPlan(repo.name, source, target, status, paths, hint, strategy_option)
 
         if not git_runner.branch_known(repo.absolute_path, source, remote=remote):
             stranded = MergeTarget.stranded_memory(repo, git_runner, tree, source_branch, source, target)
@@ -381,7 +386,7 @@ class MergeOperation:
             return plan("already-merged")
         if git_runner.is_ancestor(repo.absolute_path, target, source):
             return plan("fast-forward")
-        check = git_runner.can_merge_cleanly(repo.absolute_path, source, into=target)
+        check = git_runner.can_merge_cleanly(repo.absolute_path, source, into=target, strategy_option=strategy_option)
         if not check.is_clean:
             return plan("conflicts", tuple(check.conflicting_paths))
         return plan("merge")
@@ -396,6 +401,7 @@ class MergeOperation:
         scope: RepoScope = RepoScope.PROJECT,
         ff_only: bool = False,
         no_ff: bool = False,
+        strategy_option: Literal["ours", "theirs"] | None = None,
     ) -> tuple[MergeIntoPlan, ...]:
         """Check out *target_branch* and merge *source_branch* into it, tree-wide.
 
@@ -407,11 +413,9 @@ class MergeOperation:
         is older, an older build reads a workspace a newer one wrote. That is
         the incident of 2026-09-16.
 
-        A single process is immune to it: Python has already imported its
-        modules, so the build that started this call finishes it whatever
-        happens to the files underneath. **Nothing may be inserted between the
-        checkout and the merge below that starts another process**, and the two
-        must never be split into separate commands again. See
+        A single process is immune to it: Python has already imported its modules, so the build that started
+        this call finishes it. **Nothing may be inserted between the checkout and the merge below that starts
+        another process**, and the two must never be split into separate commands again. See
         ``.agent/.local/.dev/DevTickets/…_SelfHostedMerge_DevPlanTicket.md`` §2.
 
         Every repository in scope is checked before any is touched, so a refusal
@@ -419,20 +423,11 @@ class MergeOperation:
         nothing checked out and nothing merged. That is the promise
         :func:`merge_tree` already makes, extended to cover the checkout.
 
-        **The shared preflight's branch-alignment check is left out on
-        purpose.** That check exists for commands that only ever act on
-        whatever branch a repository is already on — for them, "not on the
-        branch the tree expects" means `checkout` was skipped or failed. This
-        command's entire job is taking a repository *from* wherever it
-        currently sits *to* the branch named by *target_branch*, resolved
-        directly through :func:`merge_source_ref` rather than read off what is
-        checked out — so "not yet on the target" is this call's input, not a
-        sign anything is wrong. Without this, a `merge --into` scoped to part
-        of the tree could never be finished by a second scoped call: the second
-        call's own preflight would refuse the very repositories it exists to
-        move, on the grounds that they have not moved yet. `merge_into_status`
-        below is the accurate read of whether a repository can be acted on;
-        a check built for a different family of commands is not.
+        **The shared preflight's branch-alignment check is left out on purpose.** It is for commands that act on
+        whatever branch a repository is on; this one takes a repository *to* *target_branch* (resolved through
+        :func:`merge_source_ref`), so "not yet on the target" is its input, not a fault. With the check, a scoped
+        call could never be finished by a second one: its preflight would refuse the repositories it exists to
+        move. `merge_into_status` below is the accurate read of whether a repository can be acted on.
         """
         Preflight.assert_ready(tree)
         Preflight.run_preflight_checks(
@@ -446,7 +441,7 @@ class MergeOperation:
 
         plans = [
             MergeOperation.merge_into_status(
-                repo, git_runner, source_branch, target_branch, tree=tree
+                repo, git_runner, source_branch, target_branch, tree=tree, strategy_option=strategy_option
             )
             for repo in MergeOperation._iter_merge_scope_project_first(tree, scope)
         ]
@@ -492,12 +487,24 @@ class MergeOperation:
             if plan.status == "kept":
                 MemoryMergeOperation.keep_in_tree(repo, git_runner, plan.source, plan.target)
             elif plan.status in MERGE_INTO_ACTS:
-                git_runner.merge(repo.absolute_path, plan.source, ff_only=ff_only, no_ff=no_ff)
+                git_runner.merge(repo.absolute_path, plan.source, ff_only=ff_only, no_ff=no_ff, strategy_option=strategy_option)
             BranchOperation.refresh_repo_after_checkout(repo, plan.target, RefKind.BRANCH, git_runner)
             outcomes.append(plan)
 
         tree.recompute_tree_state()
         return tuple(outcomes)
+
+    @staticmethod
+    def left_behind(
+        tree: WorkingGitTree, git_runner: GitRunner, source_branch: str, target_branch: str
+    ) -> tuple[str, ...]:
+        """The private/local repositories a plain ``merge --into`` leaves on their source line (D4)."""
+        status = MergeOperation.merge_into_status
+        return LeftBehind.names(
+            tree, lambda r: status(r, git_runner, source_branch, target_branch, tree=tree).status in MERGE_INTO_ACTS
+        )
+
+    left_behind_note = staticmethod(LeftBehind.note)
 
     @staticmethod
     def merge_tree_one_at_a_time(

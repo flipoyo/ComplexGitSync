@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
+import tomli_w
 
 from ComplexGitSync.tree.memory.conformity import ConformityCriterion, ConformityScore
 from ComplexGitSync.tree.memory.self_history import AgentInfo, SelfHistoryRecord
@@ -128,3 +129,30 @@ def test_read_records_merges_folded_and_pending_and_sorts_by_recorded_at(tmp_pat
 
 def test_read_records_is_empty_when_nothing_has_been_recorded(tmp_path):
     assert SelfHistoryRecord.read_all(tmp_path / ".cgitsync") == []
+
+
+def test_gate_problem_is_none_for_a_counting_record_and_names_the_failed_test_otherwise():
+    record = _RECORD
+    assert record.gate_problem() is None
+    editing = replace(record, orchestrator=AgentInfo(role="Editing", vendor="v", model="m"))
+    assert editing.gate_problem() == "its orchestrator role is Editing, not Orchestration"
+    both = replace(record, worker=record.orchestrator)
+    assert both.gate_problem() == "its worker role and its orchestrator role are both Orchestration"
+
+
+def test_write_refuses_equal_roles_and_writes_nothing(tmp_path):
+    record = _RECORD
+    equal = replace(record, worker=record.orchestrator)
+
+    with pytest.raises(ValueError, match=r"nothing written: its worker role and its orchestrator role are both Orchestration"):
+        equal.write(tmp_path / "pending")
+    assert not (tmp_path / "pending").exists()
+
+
+def test_a_record_with_equal_roles_already_on_disk_still_reads(tmp_path):
+    record = _RECORD
+    equal = replace(record, worker=record.orchestrator)
+    path = tmp_path / f"{equal.digest()}.toml"
+    path.write_bytes(tomli_w.dumps(equal.to_dict()).encode("utf-8"))
+
+    assert SelfHistoryRecord.read(path) == equal

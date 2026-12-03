@@ -72,6 +72,7 @@ from ..tree.memory.ledger_store import ArgvScrubber, LedgerStore, LedgerStoreErr
 from ..tree.memory.pending import (
     PendingMemory,
 )
+from ..tree.memory.pending_self_history import PendingSelfHistory
 from ..tree.memory.repository import (
     MOUNT_PATH,
     SELF_HISTORY_SUBDIR_NAME,
@@ -1066,13 +1067,7 @@ class MemoryCommands:
         mount = MemoryRepository(workspace).self_history_mount_path()
         if not (mount / ".git").exists():
             return None
-        pending_dir = workspace / ".cgitsync" / self_history_store.SELF_HISTORY_PENDING_DIR_NAME
-        moved = 0
-        if pending_dir.is_dir():
-            for item in sorted(pending_dir.iterdir()):
-                item.replace(mount / item.name)
-                moved += 1
-            pending_dir.rmdir()
+        moved = PendingSelfHistory(workspace / ".cgitsync").fold()
         pending_paths = MemoryRepository.uncommitted_paths(self.client.git_runner.status_porcelain(mount))
         committed = False
         if pending_paths:

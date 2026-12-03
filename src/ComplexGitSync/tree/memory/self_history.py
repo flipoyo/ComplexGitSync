@@ -1,22 +1,16 @@
 """self_history — one record per piece of agent work, content-addressed.
 
 Ring: 1 (filesystem only, no subprocess, no clock)
-Contract: own the ``SelfHistoryRecord`` shape and its atomic, content-addressed
+Contract: own the ``SelfHistoryRecord`` shape, its atomic content-addressed
     storage under a caller-given pending directory (``.cgitsync/.self-history/``)
-    and the read-both-halves merge over a caller-given ``cgitsync_dir``, the
-    same pattern ``pending.py`` already uses for the other five kinds of
-    memory content. Decides nothing about *how* a record's facts were
-    gathered, and nothing about Git — the pending half is a plain,
-    gitignored directory today; folding it into a repository of its own is
-    a separate work package (AgentReport ticket, WP2) this module does not
-    assume has landed.
-Imports: conformity, merkle, network_address, repository, states
+    and the read-both-halves merge over a caller-given ``cgitsync_dir``, as
+    ``pending.py`` does for the other kinds of memory content. Decides
+    nothing about how a record's facts were gathered, and nothing about Git.
+Imports: conformity, merkle, repository, states
 
-See ``.agent/.local/.dev/DevTickets/archive/20260924_AgentReport_DevPlanTicket.md``
-§1 for the record's field-by-field rationale (this module implements WP1
-and WP6 only — see that ticket's Status column for what is not yet built)
-and ``.agent/.local/.claude/CLAUDE.md``'s *Attribution* section for why this
-content is private and never published.
+Field rationale: the AgentReport ticket (archived 2026-09-24), §1. Why the
+content is private and never published: the *Attribution* section of
+``.agent/.local/.claude/CLAUDE.md``.
 """
 
 from __future__ import annotations
@@ -36,6 +30,7 @@ from .repository import MEMORY_SUBDIR_NAME
 from .states import MemoryStates
 
 SELF_HISTORY_PENDING_DIR_NAME = ".self-history"
+_ORCHESTRATION = "Orchestration"
 _HASH_RE = re.compile(r"^[0-9a-f]{64}$")
 
 #: This project's own narrowing of the six-role template — see
@@ -48,12 +43,7 @@ VALID_AGENT_ROLES = frozenset(
 
 @dataclass(frozen=True, slots=True)
 class AgentInfo:
-    """One agent's identity as it appears in a record: role, vendor, model.
-
-    Two of these appear per record (``worker``, ``orchestrator``) — see
-    the ticket §1.1. Neither is a signature; both are a provenance claim
-    the orchestrator is making about who did what.
-    """
+    """One agent's identity in a record: role, vendor, model (a provenance claim, not a signature)."""
 
     role: str
     vendor: str
@@ -90,14 +80,9 @@ def _validate_line_limit(field_name: str, value: str, *, max_lines: int = 3) -> 
 class SelfHistoryRecord:
     """One record: a transition between two project states, and who made it.
 
-    Every field here is either **declared** (the two agents' identity,
-    ``ticket``/``goal``/``action``) or **observed** (everything else) —
-    the ticket's own distinction (§1), kept explicit in this module by
-    which fields the caller must supply outright versus which
-    ``memory.self_history_add`` (WP1, in ``orchestre/``) fills in from
-    what the tool can itself check. This dataclass does not enforce that
-    split — it is a plain, honest container; the split is a contract
-    between the client method and its caller, stated in ``AdditionalSpecs.md``.
+    Fields are declared (the agents, ``ticket``/``goal``/``action``) or
+    observed (the rest, filled in by ``self_history_add``); this plain
+    container does not enforce the split (``AdditionalSpecs.md``).
     """
 
     ticket: str
@@ -183,6 +168,17 @@ class SelfHistoryRecord:
     def digest(self) -> str:
         return MerkleRoot.digest(self.to_dict())
 
+    def gate_problem(self) -> str | None:
+        """``None`` when the pair-rule gate counts this record, else the test it fails.
+
+        The clause the gate's refusal prints; the one implementation of the role test.
+        """
+        if self.orchestrator.role != _ORCHESTRATION:
+            return f"its orchestrator role is {self.orchestrator.role}, not {_ORCHESTRATION}"
+        if self.worker.role == self.orchestrator.role:
+            return f"its worker role and its orchestrator role are both {self.worker.role}"
+        return None
+
     @staticmethod
     def path_in(base_dir: Path, record_hash: str) -> Path:
         """Return the canonical path for *record_hash* under *base_dir*."""
@@ -191,7 +187,14 @@ class SelfHistoryRecord:
         return base_dir / f"{record_hash}.toml"
 
     def write(self, base_dir: Path) -> Path:
-        """Atomically persist *self* under the name of its own digest."""
+        """Atomically persist *self* under its digest; refuses equal roles first (not in ``__post_init__``: old records must read)."""
+        if self.worker.role == self.orchestrator.role:
+            raise ValueError(
+                "self-history record refused, nothing written: its worker role and its "
+                f"orchestrator role are both {self.worker.role}, so the pair-rule gate would "
+                "not count it. Name the worker's role and the orchestrator's apart "
+                '("Orchestration" for the orchestrator).'
+            )
         digest = self.digest()
         destination = SelfHistoryRecord.path_in(base_dir, digest)
         text = tomli_w.dumps(self.to_dict())
@@ -228,14 +231,7 @@ class SelfHistoryRecord:
 
     @staticmethod
     def dirs(cgitsync_dir: Path) -> tuple[Path, Path]:
-        """``(folded, pending)`` for self-history, one level deeper than ``.memory``.
-
-        The folded half (``.cgitsync/.memory/.self-history``) is a repository
-        of its own once AgentReport WP2 lands; today it may not exist at all,
-        which is exactly why every reader here treats a missing directory as
-        "nothing folded yet" rather than an error — the same stance
-        ``pending.py`` takes for every other kind of memory content.
-        """
+        """``(folded, pending)`` for self-history; a missing directory means "nothing there yet"."""
         return (
             cgitsync_dir / MEMORY_SUBDIR_NAME / SELF_HISTORY_PENDING_DIR_NAME,
             cgitsync_dir / SELF_HISTORY_PENDING_DIR_NAME,
@@ -243,12 +239,7 @@ class SelfHistoryRecord:
 
     @staticmethod
     def read_all(cgitsync_dir: Path) -> list[SelfHistoryRecord]:
-        """Every record this workspace holds, folded and pending, oldest first.
-
-        Sorted by ``recorded_at`` rather than filename: a record's name is its
-        content hash, which carries no order at all, unlike a ledger entry's
-        ``seq``.
-        """
+        """Every record, folded and pending, oldest first by ``recorded_at`` (a name is a hash, no order)."""
         folded_dir, pending_dir = SelfHistoryRecord.dirs(cgitsync_dir)
         records = [
             SelfHistoryRecord.read(path)

@@ -54,7 +54,6 @@ from ..git_repo.git_repo import (
     NodeType,
     RefKind,
     RepoLifecycleState,
-    SyncState,
     WorkingRepo,
 )
 from ..universal_clock import ClockProtocol, SystemClock
@@ -89,6 +88,7 @@ from .gts_document import (
     _repo_ref_pair,
 )
 from .paths import TREE_MARKER, PathResolver
+from .snapshot_schema import SnapshotSchema
 
 # ============================================================
 #  Environment-marker path helpers
@@ -308,12 +308,7 @@ class RegistryTranslator:
         *,
         tree_root: Path | None = None,
     ) -> WorkingGitTree:
-        """Build a :class:`WorkingGitTree` from a ``.gts`` snapshot document, named by its ``[project] name``.
-
-        *tree_root* is the workspace the snapshot describes: a document written
-        against :data:`TREE_MARKER` records no machine path, so the reader
-        supplies it. Older documents carry their own paths and ignore it.
-        """
+        """Build a :class:`WorkingGitTree` from a ``.gts`` document; *tree_root* is the workspace it describes."""
         registry = WorkingGitTree()
         registry._name_project(_as_optional_str(document.read("project.name")))
         registry.anonymous = document.read("project.anonymous") is True
@@ -366,7 +361,7 @@ class RegistryTranslator:
                 resolved_ref_name=_repo_ref_name(repo_state, "resolved"),
                 commit_sha=_as_optional_str(repo_state.get("commit_sha")),
                 repo_lifecycle_state=RepoLifecycleState(str(repo_state["repo_lifecycle_state"])),
-                sync_state=SyncState(str(repo_state["sync_state"])),
+                sync_state=SnapshotSchema.sync_state(repo_state["sync_state"]),
                 discovery_state=DiscoveryState(str(repo_state.get("discovery_state", DiscoveryState.RESOLVED.value))),
                 fallback_branch=_as_optional_str(repo_state.get("fallback_branch", DEFAULT_BRANCH)),
                 fallback_applied=bool(repo_state.get("fallback_applied", False)),
@@ -513,6 +508,7 @@ class RegistryTranslator:
                 "CGS_VERSION": CGS_VERSION,
                 "generated_at": f"{(clock or SystemClock()).now():%Y-%m-%dT%H:%M:%SZ}",
                 "command_origin": command_origin,
+                "schema_version": GtsDocument.CURRENT_SCHEMA_VERSION,
             },
             "project": RegistryTranslator._project_block(registry, source_cgs_path),
             "tree_state": {

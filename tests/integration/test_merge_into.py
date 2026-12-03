@@ -219,7 +219,7 @@ def test_a_target_that_already_has_the_source_is_not_a_failure(tmp_path):
     client = _loaded(tree["snapshot"])
     client.merge_into("feature", "main")
 
-    again = _loaded(tree["snapshot"]).merge_into("feature", "main")
+    again = client.merge_into("feature", "main")  # the same client: the snapshot it recorded is the one it reads
 
     assert [row.status for row in again] == ["already-merged"]
 
@@ -452,8 +452,7 @@ def test_a_second_scoped_call_finishes_what_the_first_left_behind(tmp_path):
     assert [row.status for row in project_only] == ["fast-forward"]
     assert _git(tree["config"], "branch", "--show-current") == "demo_feature"
 
-    second_client = _loaded(tree["snapshot"])
-    private_only = second_client.merge_into("feature", "main", private=True)
+    private_only = client.merge_into("feature", "main", private=True)  # a second call, on the snapshot the first recorded
 
     assert [row.status for row in private_only] == ["fast-forward"]
     assert _git(tree["config"], "branch", "--show-current") == "demo"
@@ -465,8 +464,7 @@ def test_all_finishes_a_tree_a_scoped_call_already_split(tmp_path):
     client = _loaded(tree["snapshot"])
     client.merge_into("feature", "main")
 
-    second_client = _loaded(tree["snapshot"])
-    outcomes = second_client.merge_into("feature", "main", all_writable=True)
+    outcomes = client.merge_into("feature", "main", all_writable=True)
 
     assert {row.name: row.status for row in outcomes} == {
         "conf": "fast-forward",

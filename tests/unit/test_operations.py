@@ -357,6 +357,7 @@ class _FakeGitRunnerForOperations:
         ff_only: bool = False,
         no_ff: bool = False,
         message: str | None = None,
+        strategy_option: str | None = None,
     ) -> None:
         path = Path(repo_path)
         if ref_name in self._unmergeable.get(path, set()):
@@ -372,7 +373,9 @@ class _FakeGitRunnerForOperations:
         unrelated = self._unrelated.get(Path(repo_path), set())
         return None if ref_a in unrelated or ref_b in unrelated else "0" * 40
 
-    def can_merge_cleanly(self, repo_path: Path | str, ref_name: str) -> MergeCheckResult:
+    def can_merge_cleanly(
+        self, repo_path: Path | str, ref_name: str, *, into: str | None = None, strategy_option: str | None = None
+    ) -> MergeCheckResult:
         path = Path(repo_path)
         if ref_name in self._unmergeable.get(path, set()):
             return MergeCheckResult(
@@ -3308,6 +3311,9 @@ def test_push_tree_reports_a_repo_already_level_with_its_upstream(tmp_path):
     runner = _FakeGitRunnerForOperations()
     ahead = {leaf_path: (3, 0), root_path: (0, 0)}
     runner.branch_tracking_counts = lambda repo_path: ahead[Path(repo_path)]
+    # The remote-tracking ref moves with the push only where something was ahead.
+    reads = {leaf_path: iter(["old", "new"]), root_path: iter(["same", "same"])}
+    runner.ref_sha = lambda repo_path, ref: next(reads[Path(repo_path)])
 
     outcomes = push_tree(registry, runner, scope=RepoScope.ALL)
 

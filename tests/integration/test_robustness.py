@@ -19,6 +19,7 @@ from ComplexGitSync.errors import GitSyncError
 from ComplexGitSync.tree.git_runner import GitRunner
 from ComplexGitSync.tree.memory.pending import PendingMemory
 from ComplexGitSync.tree.operations.partial_failure import TreePartialFailure
+from ComplexGitSync.tree.operations.push_outcome import PushNotComplete
 
 # ---------------------------------------------------------------------------
 # D1: the harness
@@ -38,7 +39,7 @@ def test_the_faulting_runner_fails_only_the_nth_call_and_nothing_else(tmp_path):
     with pytest.raises(GitSyncError, match="simulated failure: push call 2"):
         client.push()
 
-    assert len(faulty.calls) == 2  # the sweep stopped at the fault; nothing after it was tried
+    assert len(faulty.calls) == 3  # a push goes on after one repository fails: every planned repository is tried
 
 
 def test_a_killed_command_dies_with_no_cleanup_and_leaves_its_lock_behind(tmp_path):
@@ -73,7 +74,7 @@ def test_no_ledger_entry_records_an_attempt_that_failed(tmp_path):
     client = loaded(tree["snapshot"])
     client.write_gts_snapshot(command_origin="load")  # one real entry to start the chain
 
-    with pytest.raises(TreePartialFailure):
+    with pytest.raises(PushNotComplete):
         loaded(tree["snapshot"], FaultingGitRunner(GitRunner(), "push", 2)).push()
 
     entries = PendingMemory(tree["root"] / ".cgitsync").read_ledger_entries()
@@ -106,22 +107,22 @@ def test_the_memory_a_push_folds_holds_only_what_came_before_that_push(tmp_path)
 # ---------------------------------------------------------------------------
 
 
-def test_a_push_that_fails_on_the_second_repository_says_what_completed_failed_and_waited(tmp_path):
+def test_a_push_that_fails_on_the_second_repository_still_pushes_the_others_and_says_so(tmp_path):
     tree = three_repo_tree(tmp_path)
     before = {name: remote_head(tree[f"remote_{name}"]) for name in ("beta", "alpha", "demo")}
     states_before = list((tree["root"] / ".cgitsync").glob("**/*.gts"))
 
-    with pytest.raises(TreePartialFailure) as stopped:
+    with pytest.raises(PushNotComplete) as stopped:
         loaded(tree["snapshot"], FaultingGitRunner(GitRunner(), "push", 2)).push()
 
     report = stopped.value
-    assert [repo_id for repo_id, _ in report.completed] == ["root:.beta"] or len(report.completed) == 1
-    assert report.completed[0][1].acted and report.failed[1].failed and len(report.not_attempted) == 1
+    assert [(o.name, o.result) for o in report.outcomes] == [("beta", "pushed"), ("alpha", "failed"), ("demo", "pushed")]
+    assert report.outcomes[0].acted and report.outcomes[1].failed and not report.outcomes[1].acted
     message = str(report)
-    assert "completed: beta" in message and "failed: alpha" in message and "not attempted: demo" in message
-    assert "no state was recorded" in message.lower() and "cgitsync push" in message
+    assert "1 of 3 planned" in message and "alpha (.alpha): failed: " in message and "pushed: 2." in message and "cgitsync push" in message
     assert remote_head(tree["remote_beta"]) != before["beta"]  # Git accepted it, and it stays accepted
-    assert remote_head(tree["remote_alpha"]) == before["alpha"] and remote_head(tree["remote_demo"]) == before["demo"]
+    assert remote_head(tree["remote_alpha"]) == before["alpha"]
+    assert remote_head(tree["remote_demo"]) != before["demo"]  # the sweep went on past the failure
     assert list((tree["root"] / ".cgitsync").glob("**/*.gts")) == states_before
 
 
@@ -134,7 +135,7 @@ def test_the_report_is_an_ordinary_refusal_to_a_caller_that_only_knows_git_sync_
 
 def test_the_retry_of_a_failed_push_converges_and_repeats_nothing(tmp_path):
     tree = three_repo_tree(tmp_path)
-    with pytest.raises(TreePartialFailure):
+    with pytest.raises(PushNotComplete):
         loaded(tree["snapshot"], FaultingGitRunner(GitRunner(), "push", 2)).push()
     # A killed or failed command in a used workspace releases its lock in `finally`; this one raised.
     assert not (tree["root"] / ".cgitsync" / ".lock").exists()
@@ -144,7 +145,7 @@ def test_the_retry_of_a_failed_push_converges_and_repeats_nothing(tmp_path):
 
     outcomes = {o.name: o for o in client.last_write_outcomes}
     assert not outcomes["beta"].acted and "already up to date" in outcomes["beta"].detail
-    assert outcomes["alpha"].acted and outcomes["demo"].acted
+    assert outcomes["alpha"].acted and not outcomes["demo"].acted  # the root was pushed by the first run, past the fault
     for name in ("beta", "alpha", "demo"):
         assert remote_head(tree[f"remote_{name}"]) == git(tree[f"path_{name}"], "rev-parse", "HEAD")
 

@@ -13,13 +13,14 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+import tomli_w
 from test_commit_message import _git, _tree
 
 from ComplexGitSync.errors import GitSyncError
 from ComplexGitSync.orchestre import ComplexGitSyncClient
 from ComplexGitSync.tree.memory.conformity import ConformityCriterion, ConformityScore
 from ComplexGitSync.tree.memory.self_history import AgentInfo, SelfHistoryRecord
-from ComplexGitSync.tree.ticket_gate import CUTOFF, TicketGate
+from ComplexGitSync.tree.ticket_gate import CUTOFF, GateFinding, TicketGate
 
 _DEV = AgentInfo(role="Dev", vendor="vendor-name", model="model-name")
 _ORCHESTRATOR = AgentInfo(role="Orchestration", vendor="vendor-name", model="model-name")
@@ -48,6 +49,14 @@ def _devspec_tree(root: Path) -> Path:
     return archive
 
 
+def _write_unchecked(record: SelfHistoryRecord, base_dir: Path) -> Path:
+    """Write a record ``write`` would refuse, as one written before the refusal existed."""
+    base_dir.mkdir(parents=True, exist_ok=True)
+    path = base_dir / f"{record.digest()}.toml"
+    path.write_bytes(tomli_w.dumps(record.to_dict()).encode("utf-8"))
+    return path
+
+
 def _gate(root: Path) -> TicketGate:
     gate = TicketGate.for_tree(root)
     assert gate is not None
@@ -69,7 +78,7 @@ def test_a_ticket_archived_without_a_record_fails_by_name(tmp_path):
 
 def test_a_record_whose_orchestrator_has_the_workers_role_does_not_count(tmp_path):
     (_devspec_tree(tmp_path) / _GATED).write_text("# Gated\n")
-    replace(_RECORD, worker=_ORCHESTRATOR).write(tmp_path / ".cgitsync" / ".self-history")
+    _write_unchecked(replace(_RECORD, worker=_ORCHESTRATOR), tmp_path / ".cgitsync" / ".self-history")
 
     assert _gate(tmp_path).unrecorded() == ["Gated"]
 
@@ -81,6 +90,78 @@ def test_a_record_with_no_orchestration_role_does_not_count(tmp_path):
     )
 
     assert _gate(tmp_path).unrecorded() == ["Gated"]
+
+
+def test_findings_name_the_first_record_and_the_role_test_it_fails(tmp_path):
+    (_devspec_tree(tmp_path) / _GATED).write_text("# Gated\n")
+    editing = replace(_RECORD, orchestrator=AgentInfo(role="Editing", vendor="v", model="m"))
+    path = editing.write(tmp_path / ".cgitsync" / ".self-history")
+
+    assert _gate(tmp_path).findings() == [
+        GateFinding("Gated", path.stem[:12], "its orchestrator role is Editing, not Orchestration")
+    ]
+    both = _write_unchecked(replace(_RECORD, worker=_ORCHESTRATOR), tmp_path / ".cgitsync" / ".memory" / ".self-history")
+    first = min(path, both, key=lambda p: p.name)
+    (found,) = _gate(tmp_path).findings()
+    assert found.record == first.stem[:12]
+
+
+def test_findings_say_nothing_of_a_ticket_with_a_counting_record(tmp_path):
+    (_devspec_tree(tmp_path) / _GATED).write_text("# Gated\n")
+    _write_unchecked(replace(_RECORD, worker=_ORCHESTRATOR), tmp_path / ".cgitsync" / ".self-history")
+    _RECORD.write(tmp_path / ".cgitsync" / ".memory" / ".self-history")
+
+    assert _gate(tmp_path).findings() == []
+
+
+def test_findings_for_a_ticket_no_record_names_have_no_record_and_no_problem(tmp_path):
+    (_devspec_tree(tmp_path) / _GATED).write_text("# Gated\n")
+
+    assert _gate(tmp_path).findings() == [GateFinding("Gated", None, None)]
+
+
+def test_require_names_the_record_that_fails_and_never_mentions_the_override(tmp_path):
+    (_devspec_tree(tmp_path) / _GATED).write_text("# Gated\n")
+    path = _write_unchecked(replace(_RECORD, worker=_ORCHESTRATOR), tmp_path / ".cgitsync" / ".self-history")
+
+    with pytest.raises(GitSyncError) as raised:
+        _gate(tmp_path).require()
+    text = str(raised.value)
+    assert f"  - Gated (record {path.stem[:12]} names it, but its worker role and its orchestrator role are both Orchestration)" in text
+    assert text.endswith(
+        "Add a record whose orchestrator role is Orchestration and whose worker role is another, "
+        "with 'cgitsync self-history add --ticket <Name>', then commit again."
+    )
+    assert "Launch the orchestrator" not in text
+    assert "owner-override" not in text
+
+
+def test_require_with_both_kinds_gives_both_paragraphs(tmp_path):
+    archive = _devspec_tree(tmp_path)
+    (archive / _GATED).write_text("# Gated\n")
+    (archive / f"{CUTOFF}_Other_DevPlanTicket.md").write_text("# Other\n")
+    _write_unchecked(replace(_RECORD, worker=_ORCHESTRATOR), tmp_path / ".cgitsync" / ".self-history")
+
+    with pytest.raises(GitSyncError) as raised:
+        _gate(tmp_path).require()
+    text = str(raised.value)
+    assert "  - Other\n" in text
+    assert "Launch the orchestrator, let it quote" in text
+    assert "Add a record whose orchestrator role is Orchestration" in text
+    assert "owner-override" not in text
+
+
+def test_a_missing_record_keeps_todays_text(tmp_path):
+    (_devspec_tree(tmp_path) / _GATED).write_text("# Gated\n")
+
+    with pytest.raises(GitSyncError) as raised:
+        _gate(tmp_path).require()
+    assert str(raised.value) == (
+        "commit refused (pair rule, AgentConduct.md §4), nothing was committed: "
+        "a planning ticket was archived without its orchestrator's record:\n  - Gated\n"
+        "Launch the orchestrator, let it quote the work and write the record "
+        "with 'cgitsync self-history add --ticket <Name>', then commit again."
+    )
 
 
 @pytest.mark.parametrize("half", [(".self-history",), (".memory", ".self-history")])

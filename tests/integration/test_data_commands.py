@@ -17,6 +17,7 @@ from support.fake_data_backend import FakeDataBackend
 from ComplexGitSync.errors import DataNotReadyError, GitSyncError
 from ComplexGitSync.tree.data_result import DataPlan, DataResult, DataStatus
 from ComplexGitSync.tree.operations.partial_failure import TreePartialFailure
+from ComplexGitSync.tree.operations.push_outcome import PushNotComplete
 
 OUTPUT, INPUT = "root:results", "root:forcing"
 
@@ -162,10 +163,11 @@ def test_data_that_does_not_publish_holds_back_its_refs_as_a_partial_failure(tmp
     before = tree.remote_head("results")
     fake.answers[("publish", OUTPUT)] = DataStatus.REMOTE_UNAVAILABLE
 
-    with pytest.raises(TreePartialFailure) as failure:
+    with pytest.raises(PushNotComplete) as failure:
         client.push()
 
-    assert failure.value.failed[0] == OUTPUT and "its refs were not pushed" in failure.value.cause
+    [failed] = [o for o in failure.value.outcomes if o.result == "failed"]  # a push tries every repository, then names the ones it could not push
+    assert failed.name == "results" and "its refs were not pushed" in failed.reason
     assert tree.remote_head("results") == before
 
 
@@ -180,7 +182,7 @@ def test_a_successful_publication_is_not_enough_unless_the_remote_is_verified(tm
     fake.answers[("online", OUTPUT)] = DataStatus.REMOTE_UNAVAILABLE
     fake.answers[("verify_release", OUTPUT)] = held
 
-    with pytest.raises(TreePartialFailure, match="not verified on the remote, so its refs were not pushed"):
+    with pytest.raises(PushNotComplete, match="not verified on the remote, so its refs were not pushed"):
         client.push()
 
     assert tree.remote_head("results") == before

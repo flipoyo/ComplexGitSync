@@ -197,6 +197,7 @@ class SyncState(StrEnum):
     DIVERGED = "DIVERGED"
     ERROR = "ERROR"
     PENDING = "PENDING"
+    BRANCH_DRIFT = "BRANCH_DRIFT"
 
 
 class DiscoveryState(StrEnum):

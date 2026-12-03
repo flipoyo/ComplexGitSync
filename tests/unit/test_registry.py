@@ -416,7 +416,7 @@ def test_build_gts_document_from_registry_has_correct_command_origin_and_compact
     assert gts_document.read("document.command_origin") == "load"
     assert gts_document.read("document.CGS_VERSION")
     assert gts_document.read("document.format_version") is None
-    assert gts_document.read("document.schema_version") is None
+    assert gts_document.read("document.schema_version") == "1.2"
     assert gts_document.read("document.hash_algorithm") is None
     assert len(gts_document.read("document.snapshot_hash")) == 64
     assert "demo (root)" in "\n".join(gts_document.read("tree.lines"))

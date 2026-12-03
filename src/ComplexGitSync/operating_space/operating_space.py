@@ -36,7 +36,7 @@ import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from ..errors import ConfigValidationError
 from ..git_repo.git_repo import AccessProtocol, RefKind, RepoScope
@@ -243,11 +243,12 @@ class OperatingSpace:
         scope: RepoScope = RepoScope.PROJECT,
         ff_only: bool = False,
         no_ff: bool = False,
+        strategy_option: Literal["ours", "theirs"] | None = None,
     ) -> tuple[tuple[str, str], ...]:
         """Merge *project_branch* into the current branch across the tree."""
         from ..tree.operations import merge_tree
 
-        return merge_tree(self._ready(), git_runner, project_branch, scope=scope, ff_only=ff_only, no_ff=no_ff)
+        return merge_tree(self._ready(), git_runner, project_branch, scope=scope, ff_only=ff_only, no_ff=no_ff, strategy_option=strategy_option)
 
     def merge_into(
         self,
@@ -258,13 +259,12 @@ class OperatingSpace:
         scope: RepoScope = RepoScope.PROJECT,
         ff_only: bool = False,
         no_ff: bool = False,
+        strategy_option: Literal["ours", "theirs"] | None = None,
     ):
         """Merge *source_branch* into *target_branch* across the tree."""
         from ..tree.operations import merge_into_tree
 
-        return merge_into_tree(
-            self._ready(), git_runner, source_branch, target_branch, scope=scope, ff_only=ff_only, no_ff=no_ff
-        )
+        return merge_into_tree(self._ready(), git_runner, source_branch, target_branch, scope=scope, ff_only=ff_only, no_ff=no_ff, strategy_option=strategy_option)
 
     def merge_one_at_a_time(
         self,

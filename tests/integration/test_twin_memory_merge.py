@@ -17,6 +17,7 @@ import pytest
 from ComplexGitSync.cli import main as cli_main
 from ComplexGitSync.errors import GitSyncError
 from ComplexGitSync.orchestre import ComplexGitSyncClient
+from ComplexGitSync.tree.branch_drift import BranchDrift
 from ComplexGitSync.tree.git_tree_branch import GitTreeBranches
 
 TARGET, SOURCE = "ComplexGitSync_demo", "ComplexGitSync_demo_feature"
@@ -199,7 +200,10 @@ def test_a_memory_with_commits_of_its_own_keeps_its_own_side_whole_and_the_chain
     assert subprocess.run(["git", "merge-base", "--is-ancestor", source_tip, "HEAD"], cwd=tree["memory"]).returncode == 0
 
 
-def test_a_memory_with_no_branch_to_follow_on_refuses_before_anything_moves(tmp_path):
+def test_a_memory_with_no_branch_to_follow_on_refuses_before_anything_moves(tmp_path, monkeypatch):
+    # The memory is deliberately off the branch the snapshot records; the drift guard (P7) would refuse the whole
+    # tree first, and this tests the merge's own refusal.
+    monkeypatch.setattr(BranchDrift, "guard", staticmethod(lambda *args, **kwargs: None))
     tree = _tree(tmp_path)
     _git(tree["memory"], "checkout", "-b", "ComplexGitSync_demo_stray")  # the memory is elsewhere, and its source is gone
     _git(tree["memory"], "branch", "-D", SOURCE)
@@ -212,7 +216,8 @@ def test_a_memory_with_no_branch_to_follow_on_refuses_before_anything_moves(tmp_
     assert _git(tree["memory"], "branch", "--show-current") == "ComplexGitSync_demo_stray"
 
 
-def test_a_memory_already_on_the_target_with_no_source_is_not_a_refusal(tmp_path):
+def test_a_memory_already_on_the_target_with_no_source_is_not_a_refusal(tmp_path, monkeypatch):
+    monkeypatch.setattr(BranchDrift, "guard", staticmethod(lambda *args, **kwargs: None))  # as above: this is the merge's own rule
     tree = _tree(tmp_path)
     _git(tree["memory"], "checkout", TARGET)
     _git(tree["memory"], "branch", "-D", SOURCE)

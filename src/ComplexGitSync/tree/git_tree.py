@@ -327,6 +327,8 @@ class WorkingGitTree(GitTree):
                 return False
             if repo.resolved_ref_kind is None or not repo.resolved_ref_name:
                 return False
+            if repo.sync_state == SyncState.BRANCH_DRIFT:
+                return False
         return True
 
     def recompute_tree_state(self) -> TreeLifecycleState:
@@ -1356,6 +1358,8 @@ def _entry_sync_state(entry: WorkingRepo) -> str:
         return "diverged"
     if sync_state == SyncState.FALLBACK_APPLIED:
         return "frozen"
+    if sync_state == SyncState.BRANCH_DRIFT:
+        return "branch-drift"
     if sync_state in {SyncState.PENDING, SyncState.ERROR}:
         return "blocked"
     return "blocked"

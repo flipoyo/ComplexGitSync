@@ -26,7 +26,7 @@ GROUP_DESCRIPTIONS: dict[tuple[str, ...], str] = {
     ("omniscience",): "The shared register of projects: join it, register a State, and watch what disappears.",
     ("repo",): "Create a repository on its provider, without leaving cgitsync.",
     ("env",): "Observe this tree's reproducibility environment (show), or compare it with the .cgs requirements (check).",
-    ("branch",): "Create, list, close, check or delete a project branch across the whole tree.",
+    ("branch",): "Create, list, close, check, delete or adopt a project branch across the whole tree.",
     ("submodules",): "Turn a checkout built on git submodules into a ComplexGitSync tree.",
     ("verify",): "Check this workspace's hash-chained ledger, or repair its HEAD cache.",
 }
@@ -67,12 +67,13 @@ COMMAND_HELP: dict[tuple[str, ...], tuple[str | None, tuple[str, ...]]] = {
     ("branch", "close"): (None, ("cgitsync branch close feature-x", "cgitsync branch close feature-x --private")),
     ("branch", "check"): (None, ("cgitsync branch check feature-x", "cgitsync branch check closed/feature-x")),
     ("branch", "delete"): (None, ("cgitsync branch delete feature-x", "cgitsync branch delete closed/feature-x --private")),
+    ("branch", "adopt"): (None, ("cgitsync branch adopt", "cgitsync branch adopt --apply")),
     ("fetch",): (None, ("cgitsync fetch", "cgitsync fetch --private")),
     ("anonymise",): (None, ("cgitsync anonymise --dry-run", "cgitsync anonymise", "cgitsync anonymise --delete-old")),
     ("add",): (None, ("cgitsync add", "cgitsync add README.md docs/Text/user_guide.tex", "cgitsync add --dry-run")),
     ("rm",): (None, ("cgitsync rm old_notes.md", "cgitsync rm old_notes.md --dry-run")),
     ("commit",): (None, ('cgitsync commit "Fix the install section"', 'cgitsync commit -m "Fix the install section" --private')),
-    ("merge",): (None, ("cgitsync merge feature-x --dry-run", "cgitsync merge feature-x", "cgitsync merge feature-x --resolve")),
+    ("merge",): (None, ("cgitsync merge feature-x --dry-run", "cgitsync merge feature-x", "cgitsync merge feature-x --resolve", "cgitsync merge feature-x --into main --strategy-option theirs")),
     ("push",): (None, ("cgitsync push", "cgitsync push --private --dry-run")),
     ("tag",): (None, ("cgitsync tag v1.2.0",)),
     ("submodules",): (None, ("cgitsync submodules import ~/work/project --dry-run", "cgitsync submodules init ~/work/project")),
@@ -86,10 +87,7 @@ COMMAND_HELP: dict[tuple[str, ...], tuple[str | None, tuple[str, ...]]] = {
         "whether it verifies, and the tool versions its records carry.",
         ("cgitsync memory status",),
     ),
-    ("memory", "list"): (
-        "Every State this workspace holds, newest recording first, with the commands that recorded it.",
-        ("cgitsync memory list",),
-    ),
+    ("memory", "list"): ("Every State this workspace holds, newest recording first, with the commands that recorded it.", ("cgitsync memory list",)),
     ("memory", "show"): (
         "One State in full: its tree, the environment it ran in, and every ledger entry and commit "
         "that names it. Takes the State's hash or any unambiguous prefix of it.",

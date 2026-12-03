@@ -135,6 +135,7 @@ class ReleaseCommands:
         """
         if self.client.source_path is None:
             raise GitSyncError("release freeze requires a loaded .cgs/.gts source path.")
+        self.client._tree_commands.guard("release freeze")
         plan = self.next_release_tag(force_tag)
         tag = plan["tag"]
         self._refuse_taken(tag, plan["source"])
@@ -155,9 +156,7 @@ class ReleaseCommands:
         # asked again: the pull may have brought the tree's first data declaration
         unpushed = data.settle_freeze(tag, commit_message, stage_all=stage_all) if data.holds_data() else frozenset()
         self.client.push(force_access_protocol=force_access_protocol)
-        release = [("semver", __version__), ("git_tag", tag), ("artefact:src", __build__), ("project", plan["project"])]
-        if plan["version"]:
-            release.append(("project:version", plan["version"]))
+        release = [("semver", __version__), ("git_tag", tag), ("artefact:src", __build__), ("project", plan["project"]), *([("project:version", plan["version"])] if plan["version"] else [])]
         dev_sync_dir = root_entry.absolute_path / ".agent" / ".distant" / "dev-sync"
         contract = AgentContractRecord.read_current(dev_sync_dir)
         if contract is not None:

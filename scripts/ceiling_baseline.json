@@ -222,7 +222,7 @@
     },
     "orchestre/client.py": {
       "internal_imports": 69,
-      "loc": 1429,
+      "loc": 1447,
       "public_symbols": 1
     },
     "orchestre/command_run_logger.py": {
@@ -312,7 +312,7 @@
     },
     "orchestre/tree_commands.py": {
       "internal_imports": 38,
-      "loc": 1087,
+      "loc": 1118,
       "public_symbols": 1
     },
     "status_render.py": {
