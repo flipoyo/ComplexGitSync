@@ -133,7 +133,7 @@ def test_require_names_the_record_that_fails_and_never_mentions_the_override(tmp
         "with 'cgitsync self-history add --ticket <Name>', then commit again."
     )
     assert "Launch the orchestrator" not in text
-    assert "owner-override" not in text
+    assert "--human" not in text and "owner-override" not in text
 
 
 def test_require_with_both_kinds_gives_both_paragraphs(tmp_path):
@@ -148,7 +148,7 @@ def test_require_with_both_kinds_gives_both_paragraphs(tmp_path):
     assert "  - Other\n" in text
     assert "Launch the orchestrator, let it quote" in text
     assert "Add a record whose orchestrator role is Orchestration" in text
-    assert "owner-override" not in text
+    assert "--human" not in text and "owner-override" not in text
 
 
 def test_a_missing_record_keeps_todays_text(tmp_path):

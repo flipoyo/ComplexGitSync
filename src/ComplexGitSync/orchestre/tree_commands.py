@@ -557,7 +557,7 @@ class TreeCommands:
         stage_all: bool = True,
         private: bool = False,
         all_writable: bool = False,
-        owner_override: str | None = None,
+        human: str | None = None,
     ) -> WorkingGitTree:
         """Commit changes across the full tree, leaf-first.
 
@@ -575,10 +575,10 @@ class TreeCommands:
         ``DevTickets/archive/`` without its orchestrator's self-history
         record is refused the same way, naming the ticket
         (:class:`~ComplexGitSync.tree.ticket_gate.TicketGate`, the pair rule).
-        *owner_override*, the owner's reason, skips that check and nothing else (printed, logged, never in the message).
+        *human*, a person's reason, skips that check and nothing else (printed, logged, never in the message).
         """
-        if owner_override is not None and not owner_override.strip():
-            raise GitSyncError("--owner-override needs a reason")
+        if human is not None and not human.strip():
+            raise GitSyncError("--human needs a reason or none")
         self.guard("commit")
         registry = self.client.get_dependency_registry()
         root_path = registry.get(ROOT_REPO_ID).absolute_path
@@ -590,12 +590,12 @@ class TreeCommands:
         gate = TicketGate.for_tree(root_path)
         owner = gate.owning_path(repo.absolute_path for repo in iter_tree_leaf_first(registry, scope)) if gate else None
         if gate is not None and owner is not None:
-            if owner_override is None:
+            if human is None:
                 porcelain = self.client.git_runner.status_porcelain(owner)
                 gate.require(TicketGate.added_paths(owner, porcelain, stage_all=stage_all))
             else:
-                print(f"pair gate skipped by the owner: {owner_override}")
-        self.client._log_event("commit_start", message=message, stage_all=stage_all, scope=scope.value, owner_override=owner_override)
+                print(f"pair gate skipped by a human: {human}")
+        self.client._log_event("commit_start", message=message, stage_all=stage_all, scope=scope.value, human=human)
         self.client.last_write_outcomes = GitProbes.as_write_outcomes(
             OperatingSpace(self.client.get_dependency_registry()).commit(
                 self.client.git_runner,

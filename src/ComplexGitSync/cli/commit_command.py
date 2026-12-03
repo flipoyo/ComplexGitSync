@@ -1,7 +1,7 @@
 """cli.commit_command — `cgitsync commit`: stage-and-commit across the tree, with the owner's pair-gate bypass.
 
-Ring: 4. Contract: call `ComplexGitSyncClient.commit` (with `owner_override` when the owner typed
-    `--owner-override "<reason>"`) and print what it committed. Argument collection and printing only.
+Ring: 4. Contract: call `ComplexGitSyncClient.commit` (with `human` when a person typed
+    `--human`) and print what it committed. Argument collection and printing only.
 Imports: _shared, orchestre
 """
 
@@ -31,7 +31,7 @@ def execute_commit(
     dry_run: bool = False,
     private: bool = False,
     all_writable: bool = False,
-    owner_override: str | None = None,
+    human: str | None = None,
 ) -> int:
     _load_ready_registry_source(client, source_path)
     scope = _resolve_write_scope(
@@ -49,8 +49,8 @@ def execute_commit(
             scope=scope,
         )
     else:
-        override = {} if owner_override is None else {"owner_override": owner_override}
-        client.commit(message, stage_all=stage_all, private=private, all_writable=all_writable, **override)
+        human_kw = {} if human is None else {"human": human}
+        client.commit(message, stage_all=stage_all, private=private, all_writable=all_writable, **human_kw)
         _print_write_outcomes(
             client,
             verb="committed",

@@ -1,27 +1,33 @@
 """cli.write_options — the two options a write command takes for the pair gate and for a merge.
 
-Ring: 4. Contract: add `--owner-override "<reason>"` (`commit`) and `--strategy-option ours|theirs` (`merge`)
+Ring: 4. Contract: add `--human ["<reason>"]` (`commit`) and `--strategy-option ours|theirs` (`merge`)
     to a subparser. Argument collection only.
-Imports: none
+Imports: human_override
 """
 
 from __future__ import annotations
 
 import argparse
 
-__all__ = ["add_owner_override", "add_strategy_option"]
+from ..tree.human_override import HUMAN_REASON
+
+__all__ = ["add_human_override", "add_strategy_option"]
 
 
-def add_owner_override(subparser: argparse.ArgumentParser) -> None:
-    """``--owner-override REASON``: the owner commits past the pair gate, and only it; the reason is logged, never committed."""
+def add_human_override(subparser: argparse.ArgumentParser) -> None:
+    """``--human [REASON]``: a person commits past the pair gate, and only it; the reason is logged, never committed."""
     subparser.add_argument(
-        "--owner-override",
-        metavar="REASON",
+        "--human",
+        nargs="?",
+        const=HUMAN_REASON,
         default=None,
+        metavar="REASON",
+        dest="human",
         help=(
-            "The owner's own: commit past the pair gate, and only it, giving the reason. The reason is "
+            "A person commits past the pair gate, and only it; the reason is optional. The reason is "
             "printed, kept in the run log and in the ledger entry of the commit, and never written in the "
-            "commit message. The message policy, the staging and the branch check still apply."
+            "commit message. The message policy, the staging and the branch check still apply. "
+            "An agent never passes it."
         ),
     )
 

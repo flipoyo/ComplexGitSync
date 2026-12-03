@@ -545,10 +545,10 @@ class ComplexGitSyncClient:
         stage_all: bool = True,
         private: bool = False,
         all_writable: bool = False,
-        owner_override: str | None = None,
+        human: str | None = None,
     ) -> WorkingGitTree:
-        """Commit changes across the full tree, leaf-first; *owner_override*, a reason, skips the pair gate and only it."""
-        return self._tree_commands.commit(message, stage_all=stage_all, private=private, all_writable=all_writable, owner_override=owner_override)
+        """Commit changes across the full tree, leaf-first; *human*, a reason, skips the pair gate and only it."""
+        return self._tree_commands.commit(message, stage_all=stage_all, private=private, all_writable=all_writable, human=human)
 
     def merge(
         self,

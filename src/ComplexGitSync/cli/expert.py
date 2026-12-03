@@ -62,7 +62,7 @@ from .merge_command import (
     print_merged as _print_merged,
 )
 from .push_command import execute_push as _execute_push
-from .write_options import add_owner_override, add_strategy_option
+from .write_options import add_human_override, add_strategy_option
 
 COMMANDS: dict[str, str] = {
     "validate": "Parse, normalize, and validate a .cgs or validate a .gts topology.",
@@ -388,7 +388,7 @@ def _register_commit(subparser: argparse.ArgumentParser) -> None:
         help="Skip automatic 'git add --all' before committing.",
     )
     _add_scope_arguments(subparser)
-    add_owner_override(subparser)
+    add_human_override(subparser)
     _add_dry_run_argument(subparser, help_text="Preview the commit execution plan without mutating repositories.")
     subparser.set_defaults(handler=_handle_commit)
 
@@ -1033,7 +1033,7 @@ def _handle_commit(args: argparse.Namespace) -> int:
             dry_run=args.dry_run,
             private=args.private,
             all_writable=args.all_writable,
-            owner_override=args.owner_override,
+            human=args.human,
         ),
     )
 

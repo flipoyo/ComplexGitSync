@@ -1,5 +1,21 @@
 # Changelog
 
+## 9.2.0 - 2026-12-03
+
+**A removed flag, released as a minor version by the owner's decision.** `commit --owner-override` (9.1.0) is gone and
+`--owner-override` is refused by argparse, with no alias. The rule that a removed documented flag is a major release is set
+aside for this one, because the flag had been out since 9.1.0 and only the owner was told to type it: the owner's second
+exception.
+
+- **`commit --human [REASON]`** commits past the pair gate and past nothing else. `--human` alone means
+  `--human "human override of the agentic"`. The run prints `pair gate skipped by a human: <reason>`, and keeps the reason,
+  typed or default alike, in the `commit_start` run-log event (key `human`) and in the ledger entry of the commit, never in
+  the commit message. A blank reason is refused with `--human needs a reason or none`. The commit-message policy, the staging
+  and the branch check still apply. The gate's own refusal never mentions the flag, and an agent never passes it.
+- For Python callers: `commit(human=)` replaces `commit(owner_override=)`; the default reason is
+  `ComplexGitSync.tree.human_override.HUMAN_REASON`.
+- The tutorials 1 and 2 present the flag where a new user first meets the pair gate.
+
 ## 9.1.0 - 2026-12-03
 
 **A stored-format change, released as a minor version by the owner's decision.** A `.gts` written by 9.1.0 is schema `1.2`.

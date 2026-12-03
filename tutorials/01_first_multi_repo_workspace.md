@@ -183,6 +183,12 @@ recorded in `$CGSHOME/.cgitsync/`. [Tutorial 2](02_working_with_a_tree.md)
 works on it — changing files, committing, pushing, releasing, and going
 back to an earlier State.
 
+If cgitsync later refuses a commit because the pair gate wants an
+orchestrator record, a person commits with
+`pixi run cgitsync commit "<message>" --human` or `--human "<their reason>"`.
+The reason goes in the run log and the ledger, never in the commit message.
+An agent never types it.
+
 | Command | What it does |
 |---|---|
 | `pixi run cgitsync validate <file.cgs>` | Check a description, clone nothing |

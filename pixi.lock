@@ -1504,8 +1504,8 @@ packages:
   timestamp: 1733218222191
 - pypi: ./
   name: complexgitsync
-  version: 9.1.0
-  sha256: c088b32a7a52fd1288c22dd1faf333f2a48f3a4c0413f58a7c5fa0026e88e731
+  version: 9.2.0
+  sha256: 40cd7fe0c2dbe763a8cfcf9b898751ea0fbd3c8ac90727ec3392369a9df555ba
   requires_dist:
   - tomli-w>=1.0,<2
   - pyyaml>=6,<7 ; extra == 'yaml'

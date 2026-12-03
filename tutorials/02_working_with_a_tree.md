@@ -128,6 +128,11 @@ children so the root never records their files. `commit` makes one commit,
 with one message, in each repository that had something staged, leaves
 first; one with nothing staged is listed as `skipped`.
 
+If cgitsync refuses a commit because the pair gate wants an orchestrator
+record, a person commits with `pixi run cgitsync commit "<message>" --human`
+or `--human "<their reason>"`. The reason goes in the run log and the ledger,
+never in the commit message. An agent never types it.
+
 ## Steps 6 and 7 — Publish and mark: `push`, `tag`
 
 ```bash
