@@ -252,3 +252,4 @@ ComplexGitSync.lgr
 .agent/.local/.localSpec
 .agent/.local/.dev
 .omniscience
+.claude/worktrees/
