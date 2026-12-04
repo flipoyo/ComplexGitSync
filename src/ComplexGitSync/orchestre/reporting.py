@@ -58,6 +58,7 @@ from ..tree.memory.repository import (
 )
 from ..tree.nested_hint import NestedHint
 from ..tree.old_main_line import OldMainLine
+from ..tree.operations.stray_repository_guard import StrayRepositoryGuard
 from ..tree.settings import Settings
 from .git_probes import GitProbes
 from .reports import (
@@ -233,6 +234,7 @@ class Reporting:
                 + ". Run 'cgitsync checkout <branch>' to put it back."
             )
         lines.extend([f"{finding.kind.severity}: {finding.describe()}" for finding in self._findings()] + NestedHint.status_lines(self.client.get_dependency_registry()))
+        lines.extend(StrayRepositoryGuard.status_lines(self.client))
         lines.extend(filter(None, [PendingSelfHistory(self.client._workspace_root() / ".cgitsync").note()]))
         if any(row[2] != PROJECT_SCOPE_LABEL for row in rows):
             lines.append(SCOPE_LEGEND)

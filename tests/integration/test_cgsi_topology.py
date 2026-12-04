@@ -516,6 +516,8 @@ class TestGitCommandCycleIntegration:
 
         cycle_file = repo / "cli-cycle.txt"
         cycle_file.write_text("cli cycle 1\n", encoding="utf-8")
+        # As an install does: the memory repository nested in .cgitsync is ignored, never recorded as a gitlink.
+        (repo / ".gitignore").write_text("/.cgitsync/\n", encoding="utf-8")
 
         assert cli_main(["add", "--gts", str(snapshot)]) == 0
         assert cli_main(["commit", "cli cycle commit", "--gts", str(snapshot)]) == 0

@@ -507,7 +507,7 @@
     },
     "tree/operations/commit.py": {
       "internal_imports": 7,
-      "loc": 147,
+      "loc": 151,
       "public_symbols": 1
     },
     "tree/operations/fetch.py": {
@@ -537,7 +537,7 @@
     },
     "tree/operations/push.py": {
       "internal_imports": 12,
-      "loc": 295,
+      "loc": 297,
       "public_symbols": 1
     },
     "tree/operations/removal.py": {

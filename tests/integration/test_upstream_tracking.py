@@ -247,6 +247,8 @@ def test_push_repairs_a_narrow_refspec_left_by_an_older_clone(tmp_path, capsys):
     assert cli_main(["branch", "create", "apoub", "--gts", str(snapshot)]) == 0
     assert cli_main(["checkout", "apoub", "--gts", str(_latest_gts(clone))]) == 0
     (clone / "mine.txt").write_text("mine\n", encoding="utf-8")
+    # As an install does: the memory repository nested in .cgitsync is ignored, never recorded as a gitlink.
+    (clone / ".gitignore").write_text("/.cgitsync/\n", encoding="utf-8")
     assert cli_main(["add", "--gts", str(_latest_gts(clone))]) == 0
     assert cli_main(["commit", "mine", "--gts", str(_latest_gts(clone))]) == 0
     assert cli_main(["push", "--gts", str(_latest_gts(clone))]) == 0

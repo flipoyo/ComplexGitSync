@@ -28,6 +28,7 @@ from .data_update import DataUpdate
 from .encryption_guard import EncryptionGuard
 from .outcome import RepoOutcome
 from .preflight import Preflight
+from .stray_repository_guard import StrayRepositoryGuard
 
 
 class CommitOperation:
@@ -64,6 +65,8 @@ class CommitOperation:
         leaving the user to guess.
         """
         Preflight.assert_ready(tree)
+        if paths is None:
+            StrayRepositoryGuard.assert_no_stray_repository(tree, git_runner, operation_name="add", scope=scope, staging=True)
 
         outcomes: list[RepoOutcome] = []
         if paths is None:
@@ -136,6 +139,8 @@ class CommitOperation:
         )
 
         repos = list(iter_tree_leaf_first(tree, scope))
+        # Before anything is staged: a stray repository refused here leaves every index as it was (CommitIntegrity C2).
+        StrayRepositoryGuard.assert_no_stray_repository(tree, git_runner, operation_name="commit", scope=scope, staging=stage_all)
         if stage_all:
             for repo in repos:
                 git_runner.stage_all(repo.absolute_path)

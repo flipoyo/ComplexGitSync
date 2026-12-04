@@ -1,5 +1,20 @@
 # Changelog
 
+## 9.3.0 - 2026-12-04
+
+**A refusal where there was none, released as a minor version (the owner's decision).** `add`, `commit` and
+`release freeze` now refuse what they accepted: a repository nested in another that no `.gitmodules` declares. In 9.1.0
+and 9.2.0 the working copies of parallel workers, left inside the tree, were committed as gitlinks to commits no remote
+held.
+
+- **No stray repository enters a commit.** `add` (without paths), `commit` (`--human` included, `--no-stage` too, which
+  reads the index only) and `release freeze` refuse, before anything is staged, a gitlink that `.gitmodules` does not
+  declare and, when they stage everything, an untracked repository or worktree that `git add --all` would turn into one. The
+  message names the repository, the path and the command that settles it. A repository the `.cgs` declares gets no
+  exception: the message names the missing `.gitignore` line. `push` does not check.
+- **`status` warns.** Each such repository prints one `warning:` line; the `errors` count is unchanged.
+- For Python callers: `ComplexGitSync.tree.operations.stray_repository_guard.StrayRepositoryGuard`.
+
 ## 9.2.0 - 2026-12-03
 
 **A removed flag, released as a minor version by the owner's decision.** `commit --owner-override` (9.1.0) is gone and

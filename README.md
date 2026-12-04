@@ -1,4 +1,4 @@
-# ComplexGitSync v9.2.0
+# ComplexGitSync v9.3.0
 ## A distributed git-native Operating Space
 
 *Created: 2026-05-12*

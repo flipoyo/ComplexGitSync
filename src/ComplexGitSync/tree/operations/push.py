@@ -35,6 +35,7 @@ from .partial_failure import TreeSweep
 from .preflight import Preflight
 from .push_outcome import PushNotComplete, PushOutcome
 from .restart import RestartOperation
+from .stray_repository_guard import StrayRepositoryGuard
 
 
 class PushOperation:
@@ -342,6 +343,7 @@ class PushOperation:
             operation_name="freeze_release",
             scope=scope,
         )
+        StrayRepositoryGuard.assert_no_stray_repository(tree, git_runner, operation_name="freeze_release", scope=scope, staging=stage_all)
         if stage_all:
             for repo in iter_tree_leaf_first(tree, scope):
                 git_runner.stage_all(repo.absolute_path)
