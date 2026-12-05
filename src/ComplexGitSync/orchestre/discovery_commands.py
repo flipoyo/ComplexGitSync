@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from ..errors import (
     GitSyncError,
 )
+from ..git_repo.git_branch import targets_tag
 from ..tree.cgs_format import CgsDocument, parse_repo_id
 from ..tree.discovery import (
     ImportSubmodulesReport,
@@ -818,7 +819,27 @@ class DiscoveryCommands:
         # child targets is the *tree's* project's branch, which only a tree
         # (not a single document) can say.
         GitTreeBranches(registry).declare_targets()
+        self._refuse_libraries_without_tag(registry, changes)
         return changes
+
+    def _refuse_libraries_without_tag(self, registry: Any, changes: tuple[str, ...]) -> None:
+        """Refuse, by name and before the installer clones anything, a library that lacks the tag its mount pins it to (TagPin F3)."""
+        found = [registry.get(c.partition(":")[2]) for c in changes if c.startswith("discovered:") and c.partition(":")[2] in registry.repos]
+        runner, refused = self.client.git_runner, []
+        for child in (c for c in found if targets_tag(c)):
+            tag, error = child.pinned_tag, ""
+            try:
+                held = runner.tag_exists(child.absolute_path, tag) if child.absolute_path.exists() else runner.remote_tag_exists(self.client._build_remote_url(child), tag)
+            except GitSyncError as exc:
+                held, error = False, f" ({exc})"
+            if not held:
+                refused.append(
+                    f"{child.name} ({child.gitprovider.value}:{child.project_owner_name}/{child.repo_name}) does not hold the tag '{tag}' that "
+                    f"{registry.get(child.parent_id).name} pins every repository its .cgs declares to. Nothing was cloned for it and nothing was "
+                    f"touched: create the tag '{tag}' in {child.name}, or type its own tag for it in {child.source_cgs_path}.{error}"
+                )
+        if refused:
+            raise GitSyncError("\n".join(refused))
 
 
 __all__ = ["DiscoveryCommands"]

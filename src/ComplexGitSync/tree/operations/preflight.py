@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ...errors import GitSyncError, TreeNotReadyError
+from ...git_repo.git_branch import targets_tag
 from ...git_repo.git_repo import RepoScope, SyncState, WorkingRepo
 from ...git_repo.same_name_remote import SameNameRemote
 from ..git_tree import (
@@ -200,7 +201,11 @@ class Preflight:
     ) -> list[PreflightDiagnostic]:
         detached: list[PreflightDiagnostic] = []
         for repo in iter_tree_leaf_first(tree, scope):
-            if git_runner.current_branch(repo.absolute_path) is None:
+            if targets_tag(repo):  # a pin is measured by its tag's commit, never by a branch (TagPin): a warning, the entry is skipped
+                held = git_runner.ref_sha(repo.absolute_path, f"refs/tags/{repo.pinned_tag}")
+                if held and held != git_runner.rev_parse_head(repo.absolute_path):
+                    detached.append(PreflightDiagnostic(PreflightSeverity.WARNING, repo.name, f"pinned to the tag '{repo.pinned_tag}' but HEAD is not at it: git checkout {repo.pinned_tag}"))
+            elif git_runner.current_branch(repo.absolute_path) is None:
                 detached.append(PreflightDiagnostic(PreflightSeverity.BLOCKING_ERROR, repo.name, "repository is in detached HEAD state."))
         return detached
 
@@ -253,6 +258,7 @@ class Preflight:
                 f"found {deviation.observed!r}{'; that branch does not exist yet, and nothing here is unsaved' if waiting else ''}.",
             )
             for deviation in GitTreeBranches(tree, git_runner).deviations(scope=scope)
+            if not targets_tag(deviation.repo)
             for waiting in [lenient and Preflight._waits_for_branch(deviation.repo, deviation.observed, deviation.expected, git_runner)]
         ]
 

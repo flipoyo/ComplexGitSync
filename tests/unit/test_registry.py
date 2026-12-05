@@ -118,7 +118,7 @@ relative_path = "deps/tagged-repo"
 
     registry = RegistryTranslator.from_cgs_document(document, config_path)
 
-    # a tag is allowed on the root only (PinToolVersion P1); a dependency's entry that types one is refused by name
+    # the root's tag installs detached and is not a pin (TagPin); a dependency's entry that types one is pinned
     tagged_entry = registry.get("root")
     assert tagged_entry.target_ref_kind == RefKind.TAG
     assert tagged_entry.target_ref_name == "v1.0.0"
@@ -416,7 +416,7 @@ def test_build_gts_document_from_registry_has_correct_command_origin_and_compact
     assert gts_document.read("document.command_origin") == "load"
     assert gts_document.read("document.CGS_VERSION")
     assert gts_document.read("document.format_version") is None
-    assert gts_document.read("document.schema_version") == "1.2"
+    assert gts_document.read("document.schema_version") == "1.3"
     assert gts_document.read("document.hash_algorithm") is None
     assert len(gts_document.read("document.snapshot_hash")) == 64
     assert "demo (root)" in "\n".join(gts_document.read("tree.lines"))

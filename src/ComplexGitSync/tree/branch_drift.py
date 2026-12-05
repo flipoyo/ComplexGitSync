@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from ..errors import GitSyncError
+from ..git_repo.git_branch import targets_tag
 from ..git_repo.git_repo import RefKind, RepoScope, SyncState, WorkingRepo
 from .git_tree import WorkingGitTree, iter_tree_leaf_first
 from .git_tree_branch import GitTreeBranches
@@ -73,7 +74,7 @@ class BranchDrift:
         found: list[Drift] = []
         for repo in iter_tree_leaf_first(tree, scope):
             recorded = repo.resolved_ref_name
-            if repo.resolved_ref_kind is not RefKind.BRANCH or not recorded or not repo.absolute_path.is_dir():
+            if targets_tag(repo) or repo.resolved_ref_kind is not RefKind.BRANCH or not recorded or not repo.absolute_path.is_dir():
                 continue
             try:
                 live = branches.observed(repo)

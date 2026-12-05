@@ -484,7 +484,7 @@ class TestCgsDocumentValid:
         assert authoring["repos"][0] == "github:owner/demo"
         assert authoring["repos"][2] == {
             "repository": "codeberg:GX4G/GX4G",
-            "default_branch": "v2.0.0",  # a tag is refused on a dependency (PinToolVersion P1): the typed name is a branch
+            "default_branch": "v2.0.0",  # the typed name is a branch here, not a tag
         }
         assert "format_version" not in authoring["document"]
 

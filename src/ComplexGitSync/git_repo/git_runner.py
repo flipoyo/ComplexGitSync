@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 
 from .git_repo import SyncState
 from .injected import GitRepoError, Scratch, scratch_directory
+from .remote_tags import RemoteTags
 
 # Git output is bytes, not text. Most of it is UTF-8, but some of it is
 # whatever was in the files: ``git merge-tree``'s legacy form prints a diff of
@@ -1879,9 +1880,9 @@ class GitRunner:
         commit here can be fetched again.
 
         Returns ``0`` for a repository with no commits yet, since an unborn
-        HEAD holds nothing to lose.
+        HEAD holds nothing to lose. A tag the remote also holds counts as published (TagPin).
         """
-        counted = self._query("rev-list", "--count", ref, "--not", "--remotes", cwd=repo_path)
+        counted = self._query("rev-list", "--count", ref, "--not", "--remotes", *RemoteTags.refs(self, repo_path), cwd=repo_path)
         if counted.returncode != 0:
             return 0
         raw = counted.stdout.strip()

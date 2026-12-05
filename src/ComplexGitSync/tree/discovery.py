@@ -16,7 +16,7 @@ from pathlib import Path
 
 from ..errors import NestedConfigDiscoveryError
 from ..git_repo.data_spec import DataSpec
-from ..git_repo.git_branch import resolve_declared_ref
+from ..git_repo.git_branch import BranchResolution, BranchSource, resolve_declared_ref, targets_tag
 from ..git_repo.git_repo import AccessProtocol, DiscoveryState, GitProvider, NodeType, WorkingRepo
 from .branch_clash import BranchClash
 from .cgs_format import CgsDocument
@@ -98,11 +98,15 @@ def discover_nested_configs(registry: WorkingGitTree) -> tuple[str, ...]:
             _validate_repo_shape(repo)
             if _is_root_repo_spec(repo, nested_document.project_name, root_identity_assigned):
                 declared_by_project = (entry.default_branch, entry.target_ref_kind, entry.target_ref_name)
+                mount_pinned = targets_tag(entry) and not repo.get("tag")
+                pin = entry.pinned_tag  # the mount keeps its tag, whatever its own root types (TagPin F3)
                 _apply_repo_identity(entry, repo, nested_document.default_branch, parent_data)
-                if not ("tag" in repo or repo.get("default_branch") not in (None, nested_document.default_branch)) and MountGuard.is_parent(registry, entry):
+                if mount_pinned or not ("tag" in repo or repo.get("default_branch") not in (None, nested_document.default_branch)) and MountGuard.is_parent(registry, entry):
                     # A Parent typing no branch of its own keeps the one the mounting Project asked for, not its
                     # project's default (ParentBranch): that is what the tree derives from.
                     entry.default_branch, entry.target_ref_kind, entry.target_ref_name = declared_by_project
+                    entry.fallback_branch = None if mount_pinned else entry.fallback_branch
+                entry.pinned_tag = repo.get("tag") or pin  # a tag typed on the nested root, or the one the mount had
                 # This nested document has just been resolved for ``entry``.
                 entry.discovery_state = DiscoveryState.RESOLVED
                 root_identity_assigned = True
@@ -138,6 +142,12 @@ def discover_nested_configs(registry: WorkingGitTree) -> tuple[str, ...]:
                 repo,
                 document_default_branch=nested_document.default_branch,
             )
+            # A tag typed once on the mount pins every repository its .cgs declares, down the tree (TagPin F3);
+            # one that types its own tag keeps it, and a default_branch typed beside the inherited tag is ignored.
+            pinned = targets_tag(entry) and not repo.get("tag")
+            if pinned:
+                target = BranchResolution(name=entry.pinned_tag, kind=entry.target_ref_kind, source=BranchSource.TAG)
+            pin = target.name if target.kind.value == "tag" else None
             new_entry = registry.add(
                 WorkingRepo(
                     repo_id=child_id,
@@ -149,7 +159,7 @@ def discover_nested_configs(registry: WorkingGitTree) -> tuple[str, ...]:
                     source_cgs_path=nested_path,
                     target_ref_kind=target.kind,
                     target_ref_name=target.name,
-                    fallback_branch=str(repo.get("fallback_branch")) if repo.get("fallback_branch") else None,
+                    fallback_branch=str(repo.get("fallback_branch")) if repo.get("fallback_branch") and not pinned else None,
                     discovery_state=_initial_discovery_state(repo.get("nested_config")),
                     gitprovider=_parse_enum(GitProvider, repo.get("gitprovider"), GitProvider.GITHUB),
                     project_owner_name=str(repo.get("project_owner_name"))
@@ -168,7 +178,8 @@ def discover_nested_configs(registry: WorkingGitTree) -> tuple[str, ...]:
                     access_protocol=_parse_enum(
                         AccessProtocol, repo.get("access_protocol"), AccessProtocol.SSH
                     ),
-                    default_branch=str(repo.get("default_branch") or nested_document.default_branch),
+                    pinned_tag=pin,
+                    default_branch=None if pinned else str(repo.get("default_branch") or nested_document.default_branch),
                     nested_config=str(repo.get("nested_config")) if repo.get("nested_config") else None,
                     private=bool(repo.get("private", False)),
                     writable=bool(repo.get("writable", False)),

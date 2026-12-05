@@ -431,6 +431,7 @@ class WorkingRepo(GitRepo):
     gitprovider_url: str | None = None
     access_protocol: AccessProtocol = AccessProtocol.SSH
     default_branch: str | None = None
+    pinned_tag: str | None = None  # the tag this entry declares (TagPin); a tag only a move wrote into the target is not one
     nested_config: str | None = None
     # ``private``/``writable`` are what this repository's own entry declares,
     # and are what gets serialized back out. They are not the whole answer:

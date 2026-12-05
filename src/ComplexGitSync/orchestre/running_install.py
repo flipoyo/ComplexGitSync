@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..errors import GitSyncError
+from ..git_repo.git_branch import targets_tag
 from ..git_repo.git_repo import RefKind, RepoLifecycleState, SyncState, WorkingRepo
 
 if TYPE_CHECKING:
@@ -77,14 +78,22 @@ class RunningInstall:
         """Take the clone as it is into the tree: its branch, its commit, its state; and say when it is off its branch."""
         runner = client.git_runner
         previous = (entry.repo_lifecycle_state, entry.sync_state)
-        current = runner.current_branch(entry.absolute_path)
-        on_target = current is not None and current == entry.target_ref_name
-        entry.current_ref_kind = entry.resolved_ref_kind = RefKind.BRANCH
+        tagged = targets_tag(entry)
+        wanted = entry.pinned_tag if tagged else entry.target_ref_name
+        head = runner.rev_parse_head(entry.absolute_path)
+        branch = runner.current_branch(entry.absolute_path)
+        if tagged:  # a tag is measured by its commit: on target when HEAD is the commit the tag peels to
+            on_target = runner.ref_sha(entry.absolute_path, f"refs/tags/{wanted}") == head
+            current = wanted if on_target else branch or head[:7]
+        else:
+            on_target = branch is not None and branch == wanted
+            current = branch
+        entry.current_ref_kind = entry.resolved_ref_kind = RefKind.TAG if tagged and on_target else RefKind.BRANCH
         entry.current_ref_name = entry.resolved_ref_name = current
-        entry.commit_sha = runner.rev_parse_head(entry.absolute_path)
+        entry.commit_sha = head
         entry.worktree_state = "DIRTY" if runner.has_uncommitted_changes(entry.absolute_path) else "CLEAN"
         entry.fallback_applied = not on_target
-        entry.fallback_reason = None if on_target else f"the running installation is on {current!r}, not {entry.target_ref_name!r}"
+        entry.fallback_reason = None if on_target else f"the running installation is on {current!r}, not {wanted!r}"
         entry.repo_lifecycle_state = RepoLifecycleState.READY if on_target else RepoLifecycleState.FALLBACK_READY
         entry.sync_state = SyncState.ALIGNED if on_target else SyncState.FALLBACK_APPLIED
         client._log_event(
@@ -92,15 +101,15 @@ class RunningInstall:
             repo_name=entry.name,
             absolute_path=entry.absolute_path,
             branch=current,
-            target=entry.target_ref_name,
+            target=wanted,
             commit_sha=entry.commit_sha,
         )
         client._log_repo_transition(entry, *previous)
         if not on_target:
             warnings.warn(
                 f"{entry.name} is the ComplexGitSync running this install, so it was adopted where it is and not moved: "
-                f"it is on {current!r} and the tree derives {entry.target_ref_name!r} for it. After the install, run "
-                f"'cd {entry.absolute_path} && git checkout {entry.target_ref_name}' to put it there.",
+                f"it is on {current!r} and the tree derives {wanted!r} for it. After the install, run "
+                f"'cd {entry.absolute_path} && git checkout {wanted}' to put it there.",
                 stacklevel=2,
             )
 

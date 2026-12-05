@@ -1,5 +1,33 @@
 # Changelog
 
+## 9.4.0 - 2026-12-04
+
+**A stored-format change, released as a minor version by the owner's third exception.** Every `.gts` this version writes is
+schema `1.3`, which 9.3.0 and earlier refuse by name ("written by a newer ComplexGitSync"). A `1.0`, `1.1` or `1.2` snapshot
+still loads unchanged. The rule that a snapshot an older tool refuses is a major release is set aside for this one because
+HTBS needs its dependencies pinned now: the owner's third exception, for the fix of the first run of HtbsReady (a `checkout`
+that failed on the CaWaQS libraries, which never had the branch the tool derived for them).
+
+- **A `tag` on an entry pins it.** A dependency you only read is installed detached at its tag and stays there:
+  `checkout`, `branch create`, `merge`, `push` and the branch-drift check leave it at its commit, and no branch is derived
+  for it. `status` measures it against its tag and commit, and the pre-flight of `merge` and `push` accepts it detached, with a
+  warning when it is not at its tag. `release load` moves what it can onto a release's tags and leaves a pinned entry where it is,
+  with a warning. A tag typed on the **root** entry is not a pin: it installs detached as before and `branch create` then
+  `checkout` start work from it.
+- **A tag typed on a nested project is inherited** by every repository its own `.cgs` declares, however deep, unless one of
+  them types a tag of its own; a branch typed on such a repository is ignored. A repository that does not hold the tag is
+  refused by name before anything is cloned, with the repository and the tag. HTBS pins CaWaQS's libraries with
+  `tag = "cawaqs-4.4.0"` on the `cawaqs` entry.
+- **The refusal of 9.0.2 is lifted.** A `.cgs` that types `tag` on any entry is valid again, and so is a `.cgs` the tool writes
+  from a tree whose dependency is pinned (`memory reboot` exports one).
+- **The `.gts` records a pin by tag and commit, no branch.** The new optional `pinned_tag` of a `[[repo_state]]` is written only
+  for a declared pin, with no `default_branch`, `fallback_branch` or `fallback_applied`. It is not hashed, so no State hash moves.
+  A tagged entry of a `1.2` snapshot, or one a `release load` moved onto a tag, is not adopted as a pin.
+- **A clone never deletes a commit only a local tag holds.** A commit held by a tag the remote has counts as published; a local
+  tag that was never pushed does not. An entry that targets a pin is no longer cloned again on `<project>_<branch>` at install,
+  and the running tool checked out on its tag is `READY`.
+- For Python callers: `WorkingRepo.pinned_tag`, `git_branch.targets_tag(entry)`, `git_repo.remote_tags.RemoteTags`.
+
 ## 9.3.0 - 2026-12-04
 
 **A refusal where there was none, released as a minor version (the owner's decision).** `add`, `commit` and

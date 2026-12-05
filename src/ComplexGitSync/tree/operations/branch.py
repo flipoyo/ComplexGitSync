@@ -18,6 +18,7 @@ from ...git_repo.git_branch import (
     BranchResolution,
     closeable,
     closed_branch_name,
+    targets_tag,
 )
 from ...git_repo.git_repo import (
     RefKind,
@@ -234,7 +235,7 @@ class BranchOperation:
         branches = GitTreeBranches(tree)
         started = []
         for repo in iter_tree(tree, scope):
-            if repo.effective_private and not repo.effective_writable:
+            if targets_tag(repo) or (repo.effective_private and not repo.effective_writable):  # a tagged entry stays at its commit (TagPin)
                 continue
             target = branches.target(repo, branch_name).name
             if (start := NewBranch.start(git_runner, repo, target, branch_name)) is None:
@@ -305,7 +306,7 @@ class BranchOperation:
         started = BranchOperation.create_global_branch(tree, git_runner, branch_name, scope=scope)
 
         # Step 3: checkout and refresh each repo (parent-first)
-        for repo in iter_tree(tree, scope):
+        for repo in (r for r in iter_tree(tree, scope) if not targets_tag(r)):
             ref = repo.target_ref_name or branch_name
             git_runner.checkout(repo.absolute_path, ref)
             SameNameRemote(git_runner).adopt(repo.absolute_path)
@@ -350,7 +351,8 @@ class BranchOperation:
         memory_dir = (root.absolute_path / MOUNT_PATH).parent if root is not None else None
         memory = [repo for repo in repos if memory_dir is not None and repo.absolute_path.is_relative_to(memory_dir)]
         readonly = [repo for repo in repos if repo.effective_private and not repo.effective_writable]
-        writable = [repo for repo in repos if repo not in readonly and repo not in memory]
+        pinned = [repo for repo in repos if targets_tag(repo)]  # a pin is left as it is (TagPin)
+        writable = [repo for repo in repos if repo not in readonly and repo not in memory and repo not in pinned]
 
         missing: list[str] = []
         for repo in writable:
@@ -388,6 +390,8 @@ class BranchOperation:
                 "release, bootstrap the .gts that release recorded.",
                 stacklevel=2,
             )
+        if pinned:
+            warnings.warn(f"left as they are, because each is pinned to a tag of its own: {', '.join(repo.name for repo in pinned)}.", stacklevel=2)
         if memory:
             warnings.warn(
                 f"the memory stays on its branch ({', '.join(repo.name for repo in memory)}): "

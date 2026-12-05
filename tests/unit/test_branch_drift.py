@@ -169,11 +169,11 @@ def _document(tree: WorkingGitTree) -> GtsDocument:
     return RegistryTranslator.to_gts_document(tree, command_origin="load", source_cgs_path=None)
 
 
-def test_a_written_snapshot_is_1_2_and_keeps_a_drifted_node(tree):
+def test_a_written_snapshot_is_current_and_keeps_a_drifted_node(tree):
     BranchDrift.mark(tree, BranchDrift.nodes(tree, _runner(tree, docs="feature")))
     document = _document(tree)
-    assert document.read("document.schema_version") == "1.2"
-    assert GtsDocument.CURRENT_SCHEMA_VERSION == "1.2"
+    assert document.read("document.schema_version") == "1.3"
+    assert GtsDocument.CURRENT_SCHEMA_VERSION == "1.3"
     reloaded = RegistryTranslator.from_gts_document(GtsDocument.from_dict(document.to_dict()))
     assert reloaded.get("root:docs").sync_state is SyncState.BRANCH_DRIFT
     assert not reloaded.is_ready()
@@ -182,7 +182,7 @@ def test_a_written_snapshot_is_1_2_and_keeps_a_drifted_node(tree):
 def test_a_1_1_snapshot_loads_and_no_state_hash_moves(tree):
     document = _document(tree)
     data = copy.deepcopy(document.to_dict())
-    assert data["document"].pop("schema_version") == "1.2"
+    assert data["document"].pop("schema_version") == "1.3"
     old = GtsDocument.from_dict(data)  # no schema_version: a 1.1 document
     assert old.compute_snapshot_hash() == document.compute_snapshot_hash() == document.snapshot_hash
     assert RegistryTranslator.from_gts_document(old).is_ready()
@@ -190,8 +190,8 @@ def test_a_1_1_snapshot_loads_and_no_state_hash_moves(tree):
 
 def test_a_newer_schema_is_refused_by_name(tree):
     data = copy.deepcopy(_document(tree).to_dict())
-    data["document"]["schema_version"] = "1.3"
-    with pytest.raises(UnsupportedSnapshotFormatError, match=r"schema 1\.3.*newer ComplexGitSync"):
+    data["document"]["schema_version"] = "1.4"
+    with pytest.raises(UnsupportedSnapshotFormatError, match=r"schema 1\.4.*newer ComplexGitSync"):
         GtsDocument.from_dict(data)
 
 

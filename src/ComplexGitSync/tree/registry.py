@@ -46,7 +46,7 @@ from typing import Any
 from .. import __version__ as CGS_VERSION
 from ..errors import ConfigValidationError, GitSyncError
 from ..git_repo.data_spec import DataSpec
-from ..git_repo.git_branch import DEFAULT_BRANCH, resolve_declared_ref
+from ..git_repo.git_branch import DEFAULT_BRANCH, resolve_declared_ref, targets_tag
 from ..git_repo.git_repo import (
     AccessProtocol,
     DiscoveryState,
@@ -246,6 +246,7 @@ class RegistryTranslator:
                 source_cgs_path=source_path,
                 target_ref_kind=target.kind,
                 target_ref_name=target.name,
+                pinned_tag=_as_optional_str(repo.get("tag")),
                 fallback_branch=_as_optional_str(repo.get("fallback_branch")),
                 discovery_state=_initial_discovery_state(repo.get("nested_config")),
                 gitprovider=_parse_enum(GitProvider, repo.get("gitprovider"), GitProvider.GITHUB),
@@ -397,6 +398,9 @@ class RegistryTranslator:
                 writable=bool(repo_state.get("writable", False)),
                 data=DataSpec.from_entry(repo_state),  # a .gts restores a data repository with no .cgs (DataSchema)
             )
+            if _as_optional_str(repo_state.get("pinned_tag")):  # only a declared pin; a 1.2 tagged entry is not adopted (TagPin F2)
+                entry.pinned_tag = _as_optional_str(repo_state["pinned_tag"])
+                entry.default_branch = entry.fallback_branch = None
             registry.add(entry)
             path_to_repo_id[absolute_path] = repo_id
 
@@ -462,7 +466,10 @@ class RegistryTranslator:
         RegistryTranslator._write_compact_refs(repo_data, entry)
         if entry.discovery_state != DiscoveryState.RESOLVED:
             repo_data["discovery_state"] = entry.discovery_state.value
-        if entry.fallback_branch and entry.fallback_branch != DEFAULT_BRANCH:
+        tagged = targets_tag(entry)  # a pinned entry records its tag and commit only (TagPin F2)
+        if tagged:
+            repo_data["pinned_tag"] = entry.pinned_tag
+        if entry.fallback_branch and entry.fallback_branch != DEFAULT_BRANCH and not tagged:
             repo_data["fallback_branch"] = entry.fallback_branch
         if entry.private:
             repo_data["private"] = True
@@ -477,9 +484,9 @@ class RegistryTranslator:
         # lost and the next derivation compounds it. Not in the canonical
         # hash, for the same reason private/writable are not: it says what
         # the document declared, not what state the tree is in.
-        if entry.default_branch and entry.default_branch != entry.target_ref_name:
+        if entry.default_branch and entry.default_branch != entry.target_ref_name and not tagged:
             repo_data["default_branch"] = entry.default_branch
-        if entry.fallback_applied:
+        if entry.fallback_applied and not tagged:
             repo_data["fallback_applied"] = entry.fallback_applied
         if not entry.is_reachable:
             repo_data["is_reachable"] = entry.is_reachable

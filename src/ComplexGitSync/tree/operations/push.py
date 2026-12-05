@@ -11,6 +11,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from ...errors import GitSyncError
+from ...git_repo.git_branch import targets_tag
 from ...git_repo.git_repo import (
     AccessProtocol,
     RefKind,
@@ -84,8 +85,9 @@ class PushOperation:
         EncryptionGuard.assert_encrypted(tree, git_runner, operation_name="push", scope=scope)
         # Every repository's branch is decided before any is pushed, so a
         # refusal leaves the whole tree unpushed.
-        repos = list(iter_tree_leaf_first(tree, scope))
-        refs = {repo.repo_id: PushOperation._branch_to_push(repo, git_runner) for repo in repos}
+        every = list(iter_tree_leaf_first(tree, scope))
+        repos = [r for r in every if not targets_tag(r)]  # a tagged entry is not pushed, and has no branch to push (TagPin)
+        refs = {r.repo_id: PushOperation._branch_to_push(r, git_runner) if r in repos else (None, None) for r in every}
         AddressGuard.assert_no_address(tree, git_runner, operation_name="push", scope=scope, refs=refs)
         if data is not None:
             data.assert_pushable(tree, scope=scope)

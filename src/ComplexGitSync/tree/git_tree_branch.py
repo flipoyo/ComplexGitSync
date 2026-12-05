@@ -55,6 +55,7 @@ from ..git_repo.git_branch import (
     closed_branch_origin,
     is_twin_branch,
     resolve_propagated_ref,
+    targets_tag,
 )
 from ..git_repo.git_repo import RefKind, RepoLifecycleState, RepoScope, WorkingRepo
 from .git_tree import (
@@ -341,7 +342,7 @@ class GitTreeBranches:
         for repo in self._tree.values():
             if (
                 repo is root
-                or repo.target_ref_kind is RefKind.TAG
+                or targets_tag(repo)
                 or repo.repo_lifecycle_state is not RepoLifecycleState.DECLARED
             ):
                 continue

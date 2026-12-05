@@ -398,11 +398,8 @@ def _repo_data_from_tree(
     data["fallback_branch"] = getattr(repo, "fallback_branch", None) or data.get("fallback_branch")
     git_branch.apply_declared_defaults(data, project_default_branch)
 
-    if "tag" not in data:
-        target_kind = _enum_text(getattr(repo, "target_ref_kind", None), "")
-        target_name = getattr(repo, "target_ref_name", None)
-        if target_kind == "tag" and target_name:
-            data["tag"] = str(target_name)
+    if "tag" not in data and getattr(repo, "pinned_tag", None):  # a declared pin, never a tag a move wrote into the target (TagPin)
+        data["tag"] = str(repo.pinned_tag)
 
     if "remote_name" not in data:
         remote_name = getattr(repo, "remote_name", None)

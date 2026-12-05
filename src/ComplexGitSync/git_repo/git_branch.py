@@ -500,6 +500,11 @@ def closeable(branch_name: str, *, project_default_branch: str) -> bool:
     return branch_name not in (project_default_branch, ANCESTORS_BRANCH)
 
 
+def targets_tag(entry: WorkingRepo) -> bool:
+    """True when *entry* is pinned to a tag (``pinned_tag`` set): typed in a .cgs, inherited, or read from a .gts."""
+    return bool(entry.pinned_tag)
+
+
 def resolve_propagated_ref(
     entry: WorkingRepo,
     ref_name: str,
@@ -549,6 +554,8 @@ def resolve_propagated_ref(
     For any private entry the returned ``kind`` is ``None``: the move must not
     rewrite the kind of ref that entry already carries.
     """
+    if ref_kind is RefKind.BRANCH and targets_tag(entry):  # a pinned tag: no branch move reaches it (TagPin F1)
+        return BranchResolution(name=str(entry.pinned_tag), kind=RefKind.TAG, source=BranchSource.TAG)
     if entry.effective_private and ref_kind is RefKind.BRANCH:
         declared = _as_optional_str(entry.default_branch) or DEFAULT_BRANCH
         if entry.effective_writable and project_name:
@@ -616,4 +623,5 @@ __all__ = [
     "resolve_declared_ref",
     "resolve_entry_ref",
     "resolve_propagated_ref",
+    "targets_tag",
 ]

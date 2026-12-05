@@ -17,7 +17,8 @@ from ..errors import (
     GitSyncError,
     InstallFrontierError,
 )
-from ..git_repo.git_branch import DEFAULT_BRANCH, is_twin_branch, structural_name_problem
+
+from ..git_repo.git_branch import DEFAULT_BRANCH, is_twin_branch, structural_name_problem, targets_tag  # isort: skip
 from ..git_repo.git_repo import (
     AccessProtocol,
     RefKind,
@@ -679,7 +680,7 @@ class Installer:
         tree_ref = registry.get(ROOT_REPO_ID).target_ref_name or DEFAULT_BRANCH
         moved = False
         for entry in list(registry.values()):
-            if entry.repo_id not in fresh or entry.repo_lifecycle_state is RepoLifecycleState.DECLARED or not branches.guest(entry):
+            if entry.repo_id not in fresh or entry.repo_lifecycle_state is RepoLifecycleState.DECLARED or targets_tag(entry) or not branches.guest(entry):
                 continue
             wanted = branches.target(entry, tree_ref)
             if entry.target_ref_name == wanted.name:

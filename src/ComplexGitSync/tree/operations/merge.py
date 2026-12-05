@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from ...errors import GitSyncError
+from ...git_repo.git_branch import targets_tag
 from ...git_repo.git_repo import (
     RefKind,
     RepoScope,
@@ -234,10 +235,10 @@ class MergeOperation:
         private, or private *and* writable), so this never yields one twice.
         """
         for repo in iter_tree_leaf_first(tree, RepoScope.PROJECT):
-            if scope.includes(repo):
+            if scope.includes(repo) and not targets_tag(repo):  # a tagged entry is not merged (TagPin)
                 yield repo
         for repo in iter_tree_leaf_first(tree, RepoScope.PRIVATE):
-            if scope.includes(repo):
+            if scope.includes(repo) and not targets_tag(repo):
                 yield repo
 
     @staticmethod
