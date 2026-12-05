@@ -64,7 +64,9 @@ pixi run cgitsync commit --private "my notes"                    # your writable
 
 ## 1. Project repos and private repos
 
-**Project repos** are the work itself, and follow your project's branch.
+**Project repos** are the work itself. Only the root repository follows your
+project's branch name; a shared library is on `<project>_<branch>`, or on its
+own `main` when the project is on `main`.
 **Private repos** are how it is run — pipelines, agent instructions, review
 rules — one copy shared by all your projects. They must not follow your
 feature branch, or every project sharing them would see half-finished work.
@@ -114,7 +116,8 @@ read-only one would be capped read-only, so none of them nest.
 is on `multi-branch`. The rule has one shape:
 
 ```text
-branch X  ->  project repos:   X
+branch X  ->  root repository:  X
+              shared libraries: <your project's name>_X, or main if X is main
               private/local:   <your project's name>          if X is main
                                <your project's name>_X        otherwise
 ```
@@ -265,4 +268,10 @@ For a project that keeps `.config/cawaqs.cgs`, mounted read-only:
 
 Its libraries are then cloned on the branch its own spec declares. Leave `nested_config` off and `cgitsync` warns that
 `cawaqs` was mounted as a plain repository, naming `.config/cawaqs.cgs`.
+
+To pin a dependency to a release, type `tag = "cawaqs-4.4.0"` on its entry. The
+dependency installs detached at that tag and stays there; `status` and the
+`.gts` then show the tag and the commit, and no branch. A tag made by
+`release freeze` is verified against the release root in its annotated tag
+body; a tag made by hand installs with a warning that its commits are unverified.
 

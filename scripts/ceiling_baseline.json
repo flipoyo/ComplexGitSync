@@ -17,7 +17,7 @@
     },
     "cli/_shared.py": {
       "internal_imports": 21,
-      "loc": 618,
+      "loc": 619,
       "public_symbols": 0
     },
     "cli/branch_command.py": {

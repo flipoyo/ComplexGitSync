@@ -52,9 +52,8 @@ cd "$CGSHOME" && make -f Makefile
 ```
 
 `validate` clones nothing. `bootstrap` clones every repository into a new
-workspace. `checkout` puts each library on `my-feature-branch` where it
-exists and on `main` where it does not, which is the rule `cawaqs` already
-follows. `make` is the project's, not `cgitsync`'s: the tool stops at a
+workspace. `checkout` puts the root on `my-feature-branch` and each shared library on
+`cawaqs_my-feature-branch` (its own `main` when the project is on `main`). `make` is the project's, not `cgitsync`'s: the tool stops at a
 READY tree. The rest of this tutorial explains each of these steps.
 
 ---
@@ -116,9 +115,12 @@ what Tutorial 1's `CGSil1` needed:
   readable.
 - **One branch name, with a fallback per repository.** `project.default_branch
   = "main"` plus `fallback_branch = "main"` on every entry mirrors `cawaqs`'s
-  own convention (from its `README.md`): *"the name of the branch is the same
+  own scripts' convention, not `cgitsync`'s rule (from its `README.md`): *"the name of the branch is the same
   in each library; if the branch doesn't exist in the library, then the main
-  branch is used as default."* `checkout <branch>` reproduces this exactly.
+  branch is used as default."* `checkout <branch>` does not reproduce it: `main` is shared and never
+  prefixed, so a library is on its own `main` when the project is on `main`,
+  and on `<project>_<branch>` on any other line; only the root follows the
+  project's branch name.
 
 ## 3. Step-by-step walkthrough
 
@@ -151,8 +153,9 @@ pixi run cgitsync view-tree --search-dir <path bootstrap printed>
 
 ### Step 4 — Move the whole tree to a shared branch
 
-One call retargets all 19 repositories to `my-feature-branch`, falling back
-to `main` in each repository where that branch does not exist. This is
+One call retargets all 19 repositories: the root to `my-feature-branch`, each
+shared library to `cawaqs_my-feature-branch`, or to its own `main` when the
+project is on `main`. This is
 `make_Cawaqs_from_branches.sh -b <branch_name>`'s repository-selection step:
 
 ```bash

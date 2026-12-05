@@ -1,5 +1,19 @@
 # Changelog
 
+## 9.5.1 - 2026-12-05
+
+A patch: a line at the end of four commands, and text. No stored format changes: the `.gts` is still schema `1.4`, no hash moves,
+and no command is added.
+
+- **The end of `initialise`, `bootstrap`, `pull` and `release load` names an old `<project>` branch.** A shared library that
+  holds a local branch named after the project (the old line of `main` before 9.0.0) with a commit its `main` lacks is named
+  once per repository, with the same sentence and the same `git` command as `status`. Nothing is renamed, merged, deleted or
+  pushed, and a tree with no such branch prints nothing new. The lines go to standard error, so `--json` output is unchanged.
+  For Python callers the printer is `cli/old_main_notice.announce(client, command_name)`.
+- **The tutorials teach 9.0.0's branch rule and show a pinned dependency.** Tutorials 3 and 5 and the getting started, CGS file
+  and worked examples chapters say the root follows the project's branch and a shared library is on `<project>_<branch>`, or on
+  its own `main` when the project is on `main`. Tutorial 5 shows a read-only dependency pinned by a `tag`.
+
 ## 9.5.0 - 2026-12-05
 
 **A stored-format change, released as a minor version by the owner (MerkleRelease MR8).** Every `.gts` this version writes is
