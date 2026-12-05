@@ -8,6 +8,8 @@ Contract: ``MerkleRoot`` computes every hash the project records or compares:
     It takes plain values and gives back hex strings, names and verdicts. It never
     returns a tree, a level, a node or a sibling: an audit path is an inner node,
     so ``InclusionProof`` keeps its path private and says only whether it holds.
+    ``release_root`` (``RELEASE_SCHEMA = 1``, MerkleCore.md section 3) names a project's
+    release by one root over the commit of each repository, seeded by ``os_id``.
 Imports: none
 
 Why one door. A hash is an *immaterial frontier*: the same bytes must come out
@@ -40,6 +42,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
@@ -63,6 +66,10 @@ class MerkleRoot:
     ALGORITHM = "sha256"
     #: The ``prev`` of a ledger chain's first entry: the root every chain starts from.
     GENESIS_PREV = "sha256:" + "0" * 64
+    #: The schema of the release root (MerkleCore.md section 3); a table with another one is refused by name.
+    RELEASE_SCHEMA = 1
+    #: The leaf value of a nested project's component: this prefix and its 64-hex release root.
+    NESTED_PREFIX = "release:"
 
     _REPO_TAG = b"CGS:REPO:v1\x00"
     _NODE_TAG = b"CGS:NODE:v1\x00"
@@ -73,6 +80,12 @@ class MerkleRoot:
     _GNODE_TAG = b"CGS:GNODE:v1\x00"
     _CHECKPOINT_TAG = b"CGS:CHECKPOINT:v1\x00"
     _OBSERVATION_TAG = b"CGS:OBSERVATION:v1\x00"
+    _COMP_TAG = b"CGS:COMP:v1\x00"
+    _NCOMP_TAG = b"CGS:NCOMP:v1\x00"
+    _CNODE_TAG = b"CGS:CNODE:v1\x00"
+    _RELEASE_TAG = b"CGS:RELEASE:v1\x00"
+    _HEX64 = re.compile(r"[0-9a-f]{64}")
+    _COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
     # -- content hashes: one record, one file, one name ------------------------
 
@@ -167,6 +180,43 @@ class MerkleRoot:
     def observation_hash(cls, table: Mapping[str, Any]) -> str:
         """The name of an observation: the hash of everything it says, as hex. Not a leaf: no ``H_GLOBAL`` covers it."""
         return cls._tagged(cls._OBSERVATION_TAG, table).hex()
+
+    # -- the release root (RELEASE_SCHEMA 1) ------------------------------------
+
+    @classmethod
+    def nested_value(cls, release_root: str) -> str:
+        """The leaf value of a nested project: ``release:`` and its *release_root* (64 lowercase hex)."""
+        if not cls._HEX64.fullmatch(release_root):
+            raise MerkleError(f"{release_root!r} is neither a commit (40 or 64 lowercase hex) nor a release root")
+        return cls.NESTED_PREFIX + release_root
+
+    @classmethod
+    def component_hash(cls, relative_path: str, value: str) -> str:
+        """``H_COMP`` of a commit at *relative_path*, or ``H_NCOMP`` of a nested ``release:`` value, as hex."""
+        if not isinstance(relative_path, str) or not relative_path:
+            raise MerkleError("a release component has no relative_path")
+        if "\\" in relative_path:
+            raise MerkleError(f"relative_path {relative_path!r} must use forward slashes")
+        nested = value[len(cls.NESTED_PREFIX) :]
+        if cls._COMMIT.fullmatch(value):
+            return cls._tagged(cls._COMP_TAG, {"relative_path": relative_path, "commit": value}).hex()
+        if value.startswith(cls.NESTED_PREFIX) and cls._HEX64.fullmatch(nested):
+            return cls._tagged(cls._NCOMP_TAG, {"relative_path": relative_path, "release_root": nested}).hex()
+        raise MerkleError(f"{value!r} is neither a commit (40 or 64 lowercase hex) nor a release root")
+
+    @classmethod
+    def release_root(cls, seed_hex: str, components: Sequence[tuple[str, str]]) -> str:
+        """``H_RELEASE`` of *components* (``(relative_path, value)`` pairs, any order) under the seed ``os_id``, as hex."""
+        if not cls._HEX64.fullmatch(seed_hex):
+            raise MerkleError(f"the seed {seed_hex!r} is not a 64-hex digest")
+        keyed: dict[bytes, str] = {}
+        for path, value in components:
+            hashed = cls.component_hash(path, value)
+            if path.encode("utf-8") in keyed:
+                raise MerkleError(f"duplicate relative_path {path!r} in one release")
+            keyed[path.encode("utf-8")] = hashed
+        tree = cls._subtree([bytes.fromhex(keyed[key]) for key in sorted(keyed)], cls._CNODE_TAG)
+        return hashlib.sha256(cls._RELEASE_TAG + bytes.fromhex(seed_hex) + tree).hexdigest()
 
     # -- proofs ------------------------------------------------------------------
 

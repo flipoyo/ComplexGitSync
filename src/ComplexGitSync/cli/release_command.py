@@ -107,10 +107,10 @@ def _execute_list(client: ComplexGitSyncClient, source: Path, args: argparse.Nam
     if not rows:
         print("No release yet. 'cgitsync release freeze \"message\"' makes the first one.")
         return 0
-    print(f"{'TAG':<24}  {'VERSION':<10}  {'RECORDED':<25}  {'BY':<18}  SOURCE")
+    print(f"{'TAG':<24}  {'VERSION':<10}  {'RECORDED':<25}  {'BY':<18}  {'ROOT':<12}  SOURCE")
     for row in rows:
         made = f"  (made with cgitsync {row['made_with']})" if row["made_with"] else ""
-        print(f"{row['tag']:<24}  {row['version'] or '-':<10}  {row['recorded_at'] or '-':<25}  {row['by'] or '-':<18}  {row['source']}{made}")
+        print(f"{row['tag']:<24}  {row['version'] or '-':<10}  {row['recorded_at'] or '-':<25}  {row['by'] or '-':<18}  {row.get('release_root', ''):<12}  {row['source']}{made}")
     return 0
 
 

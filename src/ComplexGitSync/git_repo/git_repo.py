@@ -432,6 +432,7 @@ class WorkingRepo(GitRepo):
     access_protocol: AccessProtocol = AccessProtocol.SSH
     default_branch: str | None = None
     pinned_tag: str | None = None  # the tag this entry declares (TagPin); a tag only a move wrote into the target is not one
+    pinned_root: str | None = None  # the release root a pin root's install verified (MerkleCore 3.5); None everywhere else
     nested_config: str | None = None
     # ``private``/``writable`` are what this repository's own entry declares,
     # and are what gets serialized back out. They are not the whole answer:

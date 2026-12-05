@@ -401,6 +401,7 @@ class RegistryTranslator:
             if _as_optional_str(repo_state.get("pinned_tag")):  # only a declared pin; a 1.2 tagged entry is not adopted (TagPin F2)
                 entry.pinned_tag = _as_optional_str(repo_state["pinned_tag"])
                 entry.default_branch = entry.fallback_branch = None
+                entry.pinned_root = _as_optional_str(repo_state.get("pinned_root"))  # a 1.4 pin root's verified release root (MerkleCore 3.5)
             registry.add(entry)
             path_to_repo_id[absolute_path] = repo_id
 
@@ -469,6 +470,8 @@ class RegistryTranslator:
         tagged = targets_tag(entry)  # a pinned entry records its tag and commit only (TagPin F2)
         if tagged:
             repo_data["pinned_tag"] = entry.pinned_tag
+            if entry.pinned_root:  # not hashed: derived from commits that are (MerkleCore 3.5)
+                repo_data["pinned_root"] = entry.pinned_root
         if entry.fallback_branch and entry.fallback_branch != DEFAULT_BRANCH and not tagged:
             repo_data["fallback_branch"] = entry.fallback_branch
         if entry.private:

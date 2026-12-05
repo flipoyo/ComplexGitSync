@@ -42,6 +42,7 @@ from ..tree.settings import Settings, UseCase
 from ..tree.snapshot_resolver import discover_cgshome
 from .anonymous_install import AnonymousInstall
 from .auth_hints import AuthFailureHints
+from .pin_verifier import PinVerifier
 from .running_install import RunningInstall
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -318,6 +319,7 @@ class Installer:
         if fixed:
             self.client._log_circularity_fixes(fixed)
         self.client._assert_nested_discovery_complete()
+        PinVerifier(self.client).verify(self.client.registry)
         self.client._gitignore_sync._sync_gitignore_lifecycle(
             commit=commit_gitignore,
         )
@@ -392,6 +394,7 @@ class Installer:
         if fixed:
             self.client._log_circularity_fixes(fixed)
         self.client._assert_nested_discovery_complete()
+        PinVerifier(self.client).verify(self.client.registry)
         # Every repo was just freshly cloned, so a safe-pull preflight (as
         # initialise_cgs_document runs before its own sync) can only be a
         # no-op fast-forward here -- skip it. See BootstrapGitignoreSync
@@ -521,12 +524,14 @@ class Installer:
         client.orchestre.git_tree.git.bind_tree(registry)
         client.source_path = snapshot_path
 
+        recorded = PinVerifier.rows(registry) if any(entry.pinned_root for entry in registry.values()) else None  # before _pins_for resets the commits
         pins = self._pins_for(registry, skip_root=False)
         self._mark_twin(target_dir, pins=pins)
         self._require_commits_held(registry, pins)
         self._clone_pending(sync_stack=set(), pins=pins, discover=False)
 
         client._assert_nested_discovery_complete()
+        PinVerifier(client).verify(registry, recorded)
         # Never pre-pull: a pinned repository is exactly where the snapshot
         # put it, and a pull would move it.
         client._gitignore_sync._sync_gitignore_lifecycle(pre_pull=False, commit=False)

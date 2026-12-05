@@ -2054,7 +2054,7 @@ def test_client_load_gts_snapshot_has_correct_command_origin(tmp_path):
     assert data["document"]["command_origin"] == "load"
     assert data["document"]["CGS_VERSION"]
     assert "format_version" not in data["document"]
-    assert data["document"]["schema_version"] == "1.3"
+    assert data["document"]["schema_version"] == "1.4"
     assert "hash_algorithm" not in data["document"]
     assert len(data["document"]["snapshot_hash"]) == 64
     assert "demo (root)" in "\n".join(data["tree"]["lines"])
@@ -2075,7 +2075,7 @@ def test_client_expand_gts_snapshot_has_correct_command_origin(tmp_path):
     data = tomllib.loads(expected_snapshot.read_text(encoding="utf-8"))
     assert data["document"]["command_origin"] == "expand"
     assert data["document"]["CGS_VERSION"]
-    assert data["document"]["schema_version"] == "1.3"
+    assert data["document"]["schema_version"] == "1.4"
     assert "hash_algorithm" not in data["document"]
     assert len(data["document"]["snapshot_hash"]) == 64
 
@@ -2091,7 +2091,7 @@ def test_client_validate_gts_snapshot_has_correct_command_origin(tmp_path):
     data = tomllib.loads(expected_snapshot.read_text(encoding="utf-8"))
     assert data["document"]["command_origin"] == "validate"
     assert data["document"]["CGS_VERSION"]
-    assert data["document"]["schema_version"] == "1.3"
+    assert data["document"]["schema_version"] == "1.4"
     assert "hash_algorithm" not in data["document"]
     assert len(data["document"]["snapshot_hash"]) == 64
 

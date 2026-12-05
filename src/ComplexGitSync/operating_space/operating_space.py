@@ -126,6 +126,20 @@ class OperatingSpace:
         """``H_GITTREE`` (schema 1), computed from the tree: what its ``.gts`` must record."""
         return MerkleRoot.gittree_root(self._leaves())
 
+    def release_root(self, scope: RepoScope = RepoScope.PROJECT) -> str:
+        """The release root (MerkleCore section 3) of the tree as it is now, over the commits the registry holds. Reads no Git."""
+        from ..tree.registry import RegistryTranslator  # the writer builds on this class
+        from ..tree.release_link import ReleaseLink
+
+        if self.os_id is None:
+            raise ConfigValidationError("the project has no valid name, so it has no release root.")
+        rows = []
+        for entry in sorted(self.tree.values(), key=lambda item: item.repo_id):
+            if scope.includes(entry):
+                table = RegistryTranslator.repo_state_dict(self.tree, entry)
+                rows.append({**table, "pinned_root": entry.pinned_root} if entry.pinned_root else table)
+        return MerkleRoot.release_root(self.os_id, ReleaseLink.components(rows))
+
     def inclusion_proof(self, repo_id: str) -> InclusionProof:
         """The proof that repository *repo_id* is in this tree's ``H_GITTREE``. Private: no command uses it yet."""
         from ..tree.registry import RegistryTranslator  # the writer builds on this class

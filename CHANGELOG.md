@@ -1,5 +1,32 @@
 # Changelog
 
+## 9.5.0 - 2026-12-05
+
+**A stored-format change, released as a minor version by the owner (MerkleRelease MR8).** Every `.gts` this version writes is
+schema `1.4`, which 9.4.0 and earlier refuse by name ("written by a newer ComplexGitSync"). A `1.0` to `1.3` snapshot still loads
+unchanged. The release tag, `<project>-M.m.p`, keeps its name.
+
+- **A release is linked to its MerkleRoot.** `release freeze` writes `release_schema = 1` and `release_root = "<64 hex>"` in the
+  `[cgitsync_release]` table of the root's annotated tag. The root is a Merkle root seeded by the project's name (its `os_id`)
+  over the commit of every repository the release lists, each placed by its path in the tree. It is computed from the commits
+  alone, so anyone recomputes it from the remotes, with no `.gts`. A nested pinned project that carries its own root counts as
+  one component of the parent's. Component tags stay lightweight. No existing hash, State name or golden vector moves.
+- **`release load` checks it.** Before anything moves, the commits the release lists must hash to its root; a tag edited
+  afterwards is refused by name and nothing is moved. After the load, the commits now held must hash to it too, else the
+  command says so and leaves the tree detached as loaded. A release made before this version has no root and loads as before.
+- **`release list` shows it:** a new `ROOT` column, the first 12 hexadecimal digits, empty for an older release, and a
+  `release_root` key in `--json`.
+- **A pin is checked against the root its tag carries.** After a pinned project is cloned, the commits it holds must hash to the
+  `release_root` of the root repository's tag, or the install is refused by name, with the repository that differs, before the
+  tree is `READY`. A tag with no root, made before this version or by hand, installs with a warning that its commits are
+  unverified.
+- **The `.gts` records the root of a verified pin** (`pinned_root`, on the pin's root repository only, not hashed). A second
+  `bootstrap` from that `.gts` checks the commits against the recorded root, not the tag, so a tag moved on its remote, even with
+  its body rewritten to match, is refused.
+- For Python callers: `MerkleRoot.release_root`, `component_hash`, `nested_value`, `OperatingSpace.release_root`,
+  `ReleaseLink` (`tree/release_link.py`), `WorkingRepo.pinned_root`, `PinVerifier` (`orchestre/pin_verifier.py`).
+- The core specification of every hash is now its own file, `MerkleCore.md` of the local specification.
+
 ## 9.4.0 - 2026-12-04
 
 **A stored-format change, released as a minor version by the owner's third exception.** Every `.gts` this version writes is

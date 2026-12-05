@@ -34,6 +34,9 @@ def _release_commands(monkeypatch, tmp_path: Path, seen: dict) -> ReleaseCommand
     monkeypatch.setattr(commands, "project_name", lambda: "P")
     monkeypatch.setattr(commands, "list_releases", lambda: [{"tag": "P-1", "loadable": True}])
     monkeypatch.setattr(commands, "_state_file", lambda row: tmp_path / "state.gts")
+    # the release root is MerkleRelease's concern, not the protocol's: this fake client holds no git runner
+    monkeypatch.setattr(commands, "_check_root_before", lambda tag: None)
+    monkeypatch.setattr(commands, "_check_root_after", lambda tag: None)
     monkeypatch.setattr(commands, "_load_in_place", lambda tag, path, *, restore: seen.update(in_place=client._forced_access_protocol))
     return commands
 

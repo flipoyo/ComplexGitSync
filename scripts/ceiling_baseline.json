@@ -207,7 +207,7 @@
     },
     "operating_space/operating_space.py": {
       "internal_imports": 30,
-      "loc": 281,
+      "loc": 293,
       "public_symbols": 1
     },
     "orchestre/__init__.py": {
@@ -262,7 +262,7 @@
     },
     "orchestre/installer.py": {
       "internal_imports": 25,
-      "loc": 753,
+      "loc": 758,
       "public_symbols": 1
     },
     "orchestre/memory_chapters.py": {
@@ -292,7 +292,7 @@
     },
     "orchestre/release_commands.py": {
       "internal_imports": 20,
-      "loc": 364,
+      "loc": 398,
       "public_symbols": 2
     },
     "orchestre/reporting.py": {
@@ -557,7 +557,7 @@
     },
     "tree/registry.py": {
       "internal_imports": 43,
-      "loc": 480,
+      "loc": 482,
       "public_symbols": 1
     },
     "tree/settings.py": {
@@ -598,6 +598,7 @@
     "errors",
     "global_index",
     "network_address",
-    "omniscience_record"
+    "omniscience_record",
+    "release_link"
   ]
 }

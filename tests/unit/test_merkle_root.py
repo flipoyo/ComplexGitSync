@@ -53,10 +53,10 @@ def test_the_public_surface_of_merkle_root_is_one_list():
     public = {name for name in dir(MerkleRoot) if not name.startswith("_")}
 
     assert public == {
-        "ALGORITHM", "DATA_SCHEMA", "GENESIS_PREV", "GLOBAL_SCHEMA", "SCHEMA", "SCHEMAS",
-        "canonical_json", "check_leaves", "checkpoint_hash", "content_digest", "digest", "gittree_root",
-        "global_inclusion_proof", "global_root", "inclusion_proof", "leaf_digest", "observation_hash",
-        "os_state_hash", "prefixed", "record_hash", "repo_leaf_hash", "schema_for", "state_hash", "stream_digest",
+        "ALGORITHM", "DATA_SCHEMA", "GENESIS_PREV", "GLOBAL_SCHEMA", "NESTED_PREFIX", "RELEASE_SCHEMA", "SCHEMA", "SCHEMAS",
+        "canonical_json", "check_leaves", "checkpoint_hash", "component_hash", "content_digest", "digest", "gittree_root",
+        "global_inclusion_proof", "global_root", "inclusion_proof", "leaf_digest", "nested_value", "observation_hash",
+        "os_state_hash", "prefixed", "record_hash", "release_root", "repo_leaf_hash", "schema_for", "state_hash", "stream_digest",
     }
 
 

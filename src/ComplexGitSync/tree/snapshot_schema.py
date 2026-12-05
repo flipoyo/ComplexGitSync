@@ -23,7 +23,7 @@ class _Reader(Protocol):
 class SnapshotSchema:
     """The ``.gts`` schema versions and sync states this build reads."""
 
-    CURRENT = "1.3"
+    CURRENT = "1.4"
     UNVERSIONED = "1.1"
 
     @staticmethod

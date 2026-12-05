@@ -5,7 +5,7 @@ Contract: name a release ``<project-name>-<suffix>``, freeze it across the
     tree with the root's annotated tag carrying the project-scope State, list
     the project's releases from the ledger and the root's tags, and put a
     tree back at one, in place or in a new workspace.
-Imports: __build__, __version__, client, data_command, errors, git_repo, git_tree, git_tree_branch, gts_document, tree, operations, version_scheme, registry
+Imports: __build__, __version__, client, data_command, errors, git_repo, git_tree, git_tree_branch, gts_document, tree, operations, version_scheme, registry, release_link, operating_space, merkle
 
 **Where a release lives** (ReleaseCommand D1, D2). The ledger is the
 release register and holds the full State, but a USER tree's ledger never
@@ -34,6 +34,8 @@ from .. import __build__, __version__
 from ..errors import GitSyncError
 from ..git_repo.git_repo import AccessProtocol, RefKind, RepoScope
 from ..git_repo.same_name_remote import SameNameRemote
+from ..merkle.merkle_root import MerkleRoot
+from ..operating_space.operating_space import OperatingSpace
 from ..tree.data_command import DataCommand
 from ..tree.git_tree import ROOT_REPO_ID, WorkingGitTree
 from ..tree.git_tree_branch import tree_project_name
@@ -44,6 +46,7 @@ from ..tree.memory.repository import MEMORY_SUBDIR_NAME, MOUNT_PATH
 from ..tree.memory.states import MemoryStates
 from ..tree.operations import BranchOperation
 from ..tree.registry import RegistryTranslator
+from ..tree.release_link import ReleaseLink
 from ..tree.version_scheme import VersionScheme
 from .memory_chapters import MemoryChapters
 
@@ -214,6 +217,8 @@ class ReleaseCommands:
         table = {"project": plan["project"], "tag": tag, "message": message, "made_with": __version__}
         if plan["version"]:
             table["version"] = plan["version"]
+        state = document.to_dict()
+        table.update(ReleaseLink.table(MerkleRoot.release_root(OperatingSpace.id_of(plan["project"]), ReleaseLink.components(state.get("repo_state", [])))))
         return f"{tag}: {self.subject(message, plan['project'])}\n\n" + tomli_w.dumps({_ANNOTATION_TABLE: table, **document.to_dict()})
 
     @staticmethod
@@ -261,7 +266,7 @@ class ReleaseCommands:
             release = dict(entry.release)
             tag = release.get("git_tag")
             if tag and release.get("project", project) == project:
-                rows[tag] = {"tag": tag, "version": release.get("project:version", ""), "recorded_at": self.utc(entry.recorded_at), "by": "", "state": MemoryStates.parse_hash(entry.state_id) or "", "made_with": release.get("semver", ""), "source": "ledger", "message": "", "loadable": True}
+                rows[tag] = {"tag": tag, "version": release.get("project:version", ""), "recorded_at": self.utc(entry.recorded_at), "by": "", "state": MemoryStates.parse_hash(entry.state_id) or "", "made_with": release.get("semver", ""), "source": "ledger", "message": "", "loadable": True, "release_root": ""}
         try:
             self.client.git_runner.fetch_tags(root.absolute_path, f"{project}-*", remote=root.remote_name or "origin")
         except GitSyncError as error:
@@ -271,9 +276,9 @@ class ReleaseCommands:
             if table and table.get("project") != project:
                 continue
             if name in rows:
-                rows[name].update(by=tagger, source="ledger+tag" if table else "ledger", message=table.get("message", ""))
+                rows[name].update(by=tagger, source="ledger+tag" if table else "ledger", message=table.get("message", ""), release_root=ReleaseLink.short(table))
                 continue
-            rows[name] = {"tag": name, "version": table.get("version", ""), "recorded_at": self.utc(date) if date else "", "by": tagger, "state": "", "made_with": table.get("made_with", ""), "source": "tag" if table else "tag only", "message": table.get("message", ""), "loadable": bool(table)}
+            rows[name] = {"tag": name, "version": table.get("version", ""), "recorded_at": self.utc(date) if date else "", "by": tagger, "state": "", "made_with": table.get("made_with", ""), "source": "tag" if table else "tag only", "message": table.get("message", ""), "loadable": bool(table), "release_root": ReleaseLink.short(table)}
         return sorted(rows.values(), key=lambda row: row["recorded_at"] or "", reverse=True)
 
     # -- load ---------------------------------------------------------------
@@ -302,10 +307,43 @@ class ReleaseCommands:
         if not row["loadable"]:
             raise GitSyncError(f"{row['tag']} is a tag with no recorded State, so it cannot be loaded; 'cgitsync checkout {row['tag']} --ref-kind tag' looks at it.")
         state_path = self._state_file(row)
+        self._check_root_before(row["tag"])
         if workspace:
             return self.client.bootstrap(state_path, workspace, cgs_path=cgs_path, force_access_protocol=force_access_protocol)
         self.client._forced_access_protocol = AccessProtocol(force_access_protocol) if force_access_protocol else None
-        return self._load_in_place(row["tag"], state_path, restore=row["tag"])
+        registry = self._load_in_place(row["tag"], state_path, restore=row["tag"])
+        self._check_root_after(row["tag"])
+        return registry
+
+    def _body(self, tag: str) -> tuple[dict[str, Any], list[tuple[str, str]] | None]:
+        """The root tag's release table and the components its own State rows list (``None`` when it has no root)."""
+        message = next((record[4] for record in self.client.git_runner.tag_records(self._root().absolute_path, tag)), "")
+        table, state = self.parse_release(message)
+        if not ReleaseLink.has_root(table):
+            return table, None
+        return table, ReleaseLink.components(state.get("repo_state", []))
+
+    def _check_root_before(self, tag: str) -> None:
+        """Refuse, before anything moves, a release whose body does not hash to its own root. A tag with no root loads as before (MR4)."""
+        table, claimed = self._body(tag)
+        if claimed is None:
+            return
+        problems = ReleaseLink.problems(OperatingSpace.id_of(str(table.get("project", ""))), table, claimed, claimed)
+        if problems:
+            raise GitSyncError(f"{tag} was not loaded: its release root does not hold ({'; '.join(problems)}). Nothing was moved.")
+
+    def _check_root_after(self, tag: str) -> None:
+        """Report a load whose live commits do not hash to the release root; the tree stays as loaded."""
+        table, claimed = self._body(tag)
+        if claimed is None:
+            return
+        registry = self.project_tree(self.client.get_dependency_registry())
+        rows = [{**RegistryTranslator.repo_state_dict(registry, entry), "commit_sha": self.client.git_runner.rev_parse_head(entry.absolute_path), **({"pinned_root": entry.pinned_root} if entry.pinned_root else {})} for entry in registry.values() if entry.absolute_path.is_dir()]
+        listed = {path for path, _ in claimed}  # a repository the release does not list is left alone by the load, so it is not judged here
+        live = [component for component in ReleaseLink.components(rows) if component[0] in listed]
+        problems = ReleaseLink.problems(OperatingSpace.id_of(str(table.get("project", ""))), table, live, claimed)
+        if problems:
+            raise GitSyncError(f"{tag} was loaded, but the commits now held do not hash to its release root ({'; '.join(problems)}). The tree is left detached as loaded and nothing was repaired.")
 
     @staticmethod
     def _is_state_hash(name: str) -> bool:

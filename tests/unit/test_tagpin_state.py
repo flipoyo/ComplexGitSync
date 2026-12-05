@@ -1,4 +1,4 @@
-"""TagPin, lane STATE: what a .gts records for a tagged entry, the inherited tag and the schema 1.3
+"""TagPin, lane STATE: what a .gts records for a tagged entry, the inherited tag and the schema 1.4
 (AdditionalSpecs, *Tagged entries (TagPin)*, F2 and F3).
 
 ``targets_tag`` is added by lane CHECKOUT in ``git_repo/git_branch.py``; these tests need it merged.
@@ -128,7 +128,7 @@ def test_the_written_snapshot_is_1_3_and_round_trips_a_tagged_entry(tmp_path):
     tree = _tree(tmp_path)
     _discover_all(tree)
     data = _written(tree)
-    assert data["document"]["schema_version"] == SnapshotSchema.CURRENT == "1.3"
+    assert data["document"]["schema_version"] == SnapshotSchema.CURRENT == "1.4"
     reloaded = RegistryTranslator.from_gts_document(GtsDocument.from_dict(data))
     lib = _named(reloaded, "lib")
     assert targets_tag(lib) and lib.pinned_tag == "v1"
@@ -170,7 +170,7 @@ def test_an_exported_cgs_writes_tag_from_the_pin_only(tmp_path):
     assert repos["demo"]["tag"] == "v1" and "tag" not in repos["cawaqs"]
 
 
-@pytest.mark.parametrize("version", ["1.0", "1.1"])
+@pytest.mark.parametrize("version", ["1.0", "1.1", "1.3"])
 def test_older_snapshots_still_load(tmp_path, version):
     tree = _tree(tmp_path)
     data = _written(tree)
@@ -178,9 +178,9 @@ def test_older_snapshots_still_load(tmp_path, version):
     assert RegistryTranslator.from_gts_document(GtsDocument.unmeasured(data)).get("root") is not None
 
 
-def test_a_1_4_snapshot_is_refused_by_name(tmp_path):
+def test_a_1_5_snapshot_is_refused_by_name(tmp_path):
     data = _written(_tree(tmp_path))
-    data["document"]["schema_version"] = "1.4"
+    data["document"]["schema_version"] = "1.5"
     with pytest.raises(UnsupportedSnapshotFormatError, match="newer ComplexGitSync"):
         GtsDocument.from_dict(data)
 
