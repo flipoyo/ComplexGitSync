@@ -61,7 +61,7 @@ def _tree(tmp_path: Path, monkeypatch, *, mounted: dict[str, str], entry_extra: 
     remotes = {
         "demo": _seed(tmp_path, "demo"),
         "cawaqs": _seed(tmp_path, "cawaqs", files=mounted),
-        "lib1": _seed(tmp_path, "lib1"),
+        "lib1": _seed(tmp_path, "lib1", branches=("main", "4X", "cawaqs_4X")),
     }
     cgs = tmp_path / "demo.cgs"
     cgs.write_text(
@@ -105,13 +105,13 @@ def test_two_specs_in_config_are_both_named(tmp_path, monkeypatch):
 
 
 def test_a_spec_named_on_the_entry_mounts_the_libraries_on_the_branch_the_spec_declares(tmp_path, monkeypatch):
-    """HtbsFirstSpecs §7.1 step 4: the libraries of a mounted read-only project are on the branch its spec declares, not `main`."""
+    """HtbsFirstSpecs §7.1 step 4, read at the Parent's scale (ParentScaleBranch): the libraries of a mounted read-only project are on `<Parent>_<D>` for the D its spec declares, not `main`."""
     client, registry, root, said = _tree(
         tmp_path, monkeypatch, mounted={".config/cawaqs.cgs": SPEC.format(name="cawaqs")}, entry_extra=', nested_config = ".config/cawaqs.cgs"'
     )
 
     assert "lib1" in _names(registry)
-    assert _git(root / "cawaqs" / "src" / "lib1", "branch", "--show-current") == "4X"
+    assert _git(root / "cawaqs" / "src" / "lib1", "branch", "--show-current") == "cawaqs_4X"
     assert not [message for message in said if "was mounted as a plain repository" in message]  # said nothing: it was named
 
 

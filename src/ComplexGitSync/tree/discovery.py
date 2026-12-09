@@ -101,7 +101,7 @@ def discover_nested_configs(registry: WorkingGitTree) -> tuple[str, ...]:
                 mount_pinned = targets_tag(entry) and not repo.get("tag")
                 pin = entry.pinned_tag  # the mount keeps its tag, whatever its own root types (TagPin F3)
                 _apply_repo_identity(entry, repo, nested_document.default_branch, parent_data)
-                if mount_pinned or not ("tag" in repo or repo.get("default_branch") not in (None, nested_document.default_branch)) and MountGuard.is_parent(registry, entry):
+                if mount_pinned or not ("tag" in repo or repo.get("default_branch") not in (None, nested_document.default_branch)) and (MountGuard.is_parent(registry, entry) or MountGuard.is_scale_parent(registry, entry)):
                     # A Parent typing no branch of its own keeps the one the mounting Project asked for, not its
                     # project's default (ParentBranch): that is what the tree derives from.
                     entry.default_branch, entry.target_ref_kind, entry.target_ref_name = declared_by_project
