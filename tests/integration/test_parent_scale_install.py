@@ -10,8 +10,6 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-import pytest
-
 from ComplexGitSync import ComplexGitSyncClient
 from ComplexGitSync.orchestre.installer import Installer
 from ComplexGitSync.tree.git_tree_branch import GitTreeBranches
@@ -168,7 +166,6 @@ def test_a_line_the_parent_lacks_falls_back_and_blocks_no_checkout(tmp_path, mon
     assert not Preflight._collect_branch_alignment_diagnostics(registry, client.git_runner)
 
 
-@pytest.mark.xfail(strict=True, reason="checkout_tree step 3 (operations/branch.py) checks out every non-tag target; a read-only entry whose line is missing has none to check out")
 def test_a_checkout_leaves_a_line_the_parent_lacks_where_it_is(tmp_path, monkeypatch):
     client, _, root = _install(tmp_path, monkeypatch, _remotes(tmp_path, lib_branches=("main",)))
 
@@ -192,7 +189,6 @@ def test_a_nested_scale_parent_does_not_compound_its_names(tmp_path, monkeypatch
     assert repos["innerlib"].target_ref_name == "inner_4X"  # never inner_cawaqs_4X
 
 
-@pytest.mark.xfail(strict=True, reason="discovery.py restores a mounted Parent's own default only for MountGuard.is_parent, so a promoted private Parent keeps its project's default")
 def test_a_nested_scale_parent_is_recorded_on_the_outer_scale_at_install(tmp_path, monkeypatch):
     inner_cgs = 'project = { name = "inner", default_branch = "main" }\nrepos = [{ repository = "github:owner/inner", relative_path = ".", nested_config = "disabled" }, { repository = "github:owner/innerlib", relative_path = "innerlib", nested_config = "disabled" }]\n'
     parent_cgs = _cawaqs_cgs().replace("]\n", '    { repository = "github:owner/inner", relative_path = "inner" },\n]\n')

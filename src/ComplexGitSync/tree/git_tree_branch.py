@@ -456,7 +456,7 @@ class GitTreeBranches:
             if current is None:
                 continue
             expected = self.target(repo, tree_branch, level=level).name
-            waiting = getattr(repo, "scale_project", None) and repo.fallback_applied and current in (repo.fallback_branch, DEFAULT_BRANCH)  # a line its Parent lacks
+            waiting = repo.scale_project and repo.fallback_applied and current in (repo.fallback_branch, DEFAULT_BRANCH)  # a line its Parent lacks
             if current != expected and not waiting:
                 found.append(
                     BranchDeviation(repo=repo, expected=expected, observed=current)

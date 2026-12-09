@@ -306,7 +306,7 @@ class BranchOperation:
         started = BranchOperation.create_global_branch(tree, git_runner, branch_name, scope=scope)
 
         # Step 3: checkout and refresh each repo (parent-first)
-        for repo in (r for r in iter_tree(tree, scope) if not targets_tag(r)):
+        for repo in (r for r in iter_tree(tree, scope) if not targets_tag(r) and not r.scale_project):
             ref = repo.target_ref_name or branch_name
             git_runner.checkout(repo.absolute_path, ref)
             SameNameRemote(git_runner).adopt(repo.absolute_path)
