@@ -113,6 +113,9 @@ class BranchSource(StrEnum):
     ComplexGitSync mounted by this one), so it takes a branch of this
     project's: ``<project>_<branch>``."""
 
+    PARENT_SCALE = "parent_scale"
+    """Read-only under a nested Parent: named at that Parent's scale."""
+
 
 _SOURCE_REASONS: dict[BranchSource, str] = {
     BranchSource.TAG: "entry declares a tag",
@@ -133,6 +136,7 @@ _SOURCE_REASONS: dict[BranchSource, str] = {
     BranchSource.ENTRY_TARGET: "the ref this repository targets",
     BranchSource.FALLBACK: "target branch unavailable; used the declared fallback",
     BranchSource.BEHIND_GATE: "a repository other projects share takes a branch of this project's: <project>_<branch>",
+    BranchSource.PARENT_SCALE: "read-only under a nested Parent, so it is named at that Parent's scale",
 }
 
 

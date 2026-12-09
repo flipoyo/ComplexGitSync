@@ -6,7 +6,7 @@ Contract: given a WorkingGitTree — and a GitRunner, for anything that reads
     disk — answer which branch the tree is on, which branch a repository
     targets when the tree moves, which branch it is actually on, and where
     those two disagree. Holds no branch *rule* of its own.
-Imports: errors, git_branch, git_repo, git_tree, memory, mount_guard
+Imports: errors, git_branch, git_repo, git_tree, memory, mount_guard, parent_scale
 
 Why this module exists
 ----------------------
@@ -67,6 +67,7 @@ from .git_tree import (
 )
 from .memory.repository import MOUNT_PATH
 from .mount_guard import MountGuard
+from .parent_scale import ParentScale
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -237,6 +238,8 @@ class GitTreeBranches:
         (``.self-history``), is filed under ComplexGitSync
         (:attr:`WorkingGitTree.memory_twin`); no other repository ever is.
         """
+        if ref_kind is RefKind.BRANCH and (scale := ParentScale.of(self._tree, repo)) is not None:
+            return ParentScale.resolve(self._tree, repo, scale)  # read-only under a nested Parent: its scale, never the tree's (ParentScaleBranch)
         twin = self._tree.memory_twin and self.in_memory(repo)
         # A nested Parent's own private repository is filed under <Parent>_<Project> (IntegrityMount).
         owner = None if twin else MountGuard.owner(self._tree, repo)
@@ -346,10 +349,13 @@ class GitTreeBranches:
                 or repo.repo_lifecycle_state is not RepoLifecycleState.DECLARED
             ):
                 continue
-            if (repo.effective_private and repo.effective_writable) or self.guest(repo):
+            scale = ParentScale.of(self._tree, repo)
+            if scale is not None:
+                repo.scale_project = scale.project  # recorded in the .gts: the commit is the truth (ParentScaleBranch)
+            if scale is not None or (repo.effective_private and repo.effective_writable) or self.guest(repo):
                 resolution = self.target(repo, tree_ref)
                 repo.target_ref_name = resolution.name
-                if resolution.source is not BranchSource.REPO_DEFAULT:  # a default_branch typed on the entry stays as typed (E)
+                if resolution.source is not BranchSource.REPO_DEFAULT and not (scale and resolution.declared):  # a typed default_branch stays as typed (E)
                     repo.default_branch = resolution.name
 
     def settle_recorded_tags(self) -> tuple[str, ...]:
@@ -450,7 +456,8 @@ class GitTreeBranches:
             if current is None:
                 continue
             expected = self.target(repo, tree_branch, level=level).name
-            if current != expected:
+            waiting = getattr(repo, "scale_project", None) and repo.fallback_applied and current in (repo.fallback_branch, DEFAULT_BRANCH)  # a line its Parent lacks
+            if current != expected and not waiting:
                 found.append(
                     BranchDeviation(repo=repo, expected=expected, observed=current)
                 )

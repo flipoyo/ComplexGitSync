@@ -470,6 +470,13 @@ def normalize_node_types(tree: WorkingGitTree) -> None:
             entry.node_type = NodeType.LEAF
 
 
+def propagated_flags(declared: tuple[bool, bool], parent: tuple[bool, bool] | None) -> tuple[bool, bool]:
+    """One step of :func:`propagate_privacy`: an entry's (private, writable) from its declared pair and its parent's."""
+    if parent is None or not parent[0]:
+        return declared
+    return (True, declared[1] and parent[1]) if declared[0] else (True, parent[1])
+
+
 def propagate_privacy(tree: WorkingGitTree) -> None:
     """Push each parent's privacy down onto everything nested inside it.
 
@@ -508,18 +515,8 @@ def propagate_privacy(tree: WorkingGitTree) -> None:
         resolving.add(entry.repo_id)
 
         parent = tree.repos.get(entry.parent_id) if entry.parent_id else None
-        if parent is None or parent is entry:
-            answer = (entry.private, entry.writable)
-        else:
-            parent_private, parent_writable = resolve(parent)
-            if not parent_private:
-                answer = (entry.private, entry.writable)
-            elif entry.private:
-                # Declares its own privacy: its own writability, capped by the parent.
-                answer = (True, entry.writable and parent_writable)
-            else:
-                # Says nothing: it is whatever the repository holding it is.
-                answer = (True, parent_writable)
+        up = None if parent is None or parent is entry else resolve(parent)
+        answer = propagated_flags((entry.private, entry.writable), up)
 
         resolving.discard(entry.repo_id)
         resolved[entry.repo_id] = answer
@@ -1536,6 +1533,7 @@ __all__ = [
     "normalize_node_types",
     "promote_to_parent",
     "propagate_privacy",
+    "propagated_flags",
     "register_relative_path",
     "resolve_repo_for_path",
     "sync_gitignore",
