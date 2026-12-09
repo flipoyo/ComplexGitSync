@@ -191,7 +191,7 @@ def test_a_1_1_snapshot_loads_and_no_state_hash_moves(tree):
 def test_a_newer_schema_is_refused_by_name(tree):
     data = copy.deepcopy(_document(tree).to_dict())
     data["document"]["schema_version"] = "1.6"
-    with pytest.raises(UnsupportedSnapshotFormatError, match=r"schema 1\.5.*newer ComplexGitSync"):
+    with pytest.raises(UnsupportedSnapshotFormatError, match=r"schema 1\.6.*newer ComplexGitSync"):
         GtsDocument.from_dict(data)
 
 
