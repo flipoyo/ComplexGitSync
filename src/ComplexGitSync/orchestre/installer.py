@@ -320,6 +320,7 @@ class Installer:
             self.client._log_circularity_fixes(fixed)
         self.client._assert_nested_discovery_complete()
         PinVerifier(self.client).verify(self.client.registry)
+        self.client._reporting.announce_parent_scale(self.client.registry)
         self.client._gitignore_sync._sync_gitignore_lifecycle(
             commit=commit_gitignore,
         )
@@ -395,6 +396,7 @@ class Installer:
             self.client._log_circularity_fixes(fixed)
         self.client._assert_nested_discovery_complete()
         PinVerifier(self.client).verify(self.client.registry)
+        self.client._reporting.announce_parent_scale(self.client.registry)
         # Every repo was just freshly cloned, so a safe-pull preflight (as
         # initialise_cgs_document runs before its own sync) can only be a
         # no-op fast-forward here -- skip it. See BootstrapGitignoreSync
@@ -532,6 +534,7 @@ class Installer:
 
         client._assert_nested_discovery_complete()
         PinVerifier(client).verify(registry, recorded)
+        client._reporting.announce_parent_scale(registry)
         # Never pre-pull: a pinned repository is exactly where the snapshot
         # put it, and a pull would move it.
         client._gitignore_sync._sync_gitignore_lifecycle(pre_pull=False, commit=False)
