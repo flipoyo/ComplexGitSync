@@ -10,7 +10,7 @@ Contract: a `.cgs`, and each nested `.cgs`, is a request for mounts; the GitTree
     such a Parent (or declared by one), so the tree puts them on ``<project>_<branch>``.
     Denials 2 and 3 need the branch
     a repository would be on, so ``mount_denial`` (ring 2) applies them.
-Imports: git_repo, git_tree
+Imports: cgs_format, git_branch, git_repo, git_tree
 
 The three denials (owner, IntegrityMount §3). **Integrity is one repository on one
 branch, once**, under one schema-1 key:
@@ -32,6 +32,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from ..git_repo.git_branch import targets_tag
 from ..git_repo.git_repo import RefKind, WorkingRepo
 from .cgs_format import CgsDocument
 from .git_tree import ROOT_REPO_ID, WorkingGitTree
@@ -97,7 +98,22 @@ class MountGuard:
             return False
         if spec is None or spec == root.source_cgs_path or not spec.is_relative_to(entry.absolute_path):
             return False
-        name = MountGuard._spec_project(spec)
+        name = MountGuard.spec_project(spec)
+        return name is not None and name != registry.project_name
+
+    @staticmethod
+    def is_scale_parent(registry: WorkingGitTree, entry: WorkingRepo) -> bool:
+        """Whether *entry* is a nested Parent this tree only reads, so its subtree is read at its scale (ParentScaleBranch).
+
+        :meth:`is_parent` with the private exclusion lifted, for a repository this tree does not write
+        (``effective_private`` and not ``effective_writable``) and that no tag pins (``targets_tag``).
+        """
+        spec, root = entry.source_cgs_path, registry.repos.get(ROOT_REPO_ID)
+        if root is None or entry is root or targets_tag(entry) or not (entry.effective_private and not entry.effective_writable):
+            return False
+        if spec is None or spec == root.source_cgs_path or not spec.is_relative_to(entry.absolute_path):
+            return False
+        name = MountGuard.spec_project(spec)
         return name is not None and name != registry.project_name
 
     @staticmethod
@@ -111,7 +127,7 @@ class MountGuard:
             return None
 
     @staticmethod
-    def _spec_project(spec: Path) -> str | None:
+    def spec_project(spec: Path) -> str | None:
         """The project a ``.cgs`` names, read once per file state; ``None`` for one that cannot be read."""
         try:
             key = (spec, spec.stat().st_mtime_ns)
