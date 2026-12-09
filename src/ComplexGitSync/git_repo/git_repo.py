@@ -433,6 +433,7 @@ class WorkingRepo(GitRepo):
     default_branch: str | None = None
     pinned_tag: str | None = None  # the tag this entry declares (TagPin); a tag only a move wrote into the target is not one
     pinned_root: str | None = None  # the release root a pin root's install verified (MerkleCore 3.5); None everywhere else
+    scale_project: str | None = None  # the project of the scale Parent this entry is read at (ParentScaleBranch); None otherwise
     nested_config: str | None = None
     # ``private``/``writable`` are what this repository's own entry declares,
     # and are what gets serialized back out. They are not the whole answer:

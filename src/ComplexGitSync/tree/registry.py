@@ -402,6 +402,7 @@ class RegistryTranslator:
                 entry.pinned_tag = _as_optional_str(repo_state["pinned_tag"])
                 entry.default_branch = entry.fallback_branch = None
                 entry.pinned_root = _as_optional_str(repo_state.get("pinned_root"))  # a 1.4 pin root's verified release root (MerkleCore 3.5)
+            entry.scale_project = _as_optional_str(repo_state.get("scale_project"))  # read at a Parent's scale; not hashed
             registry.add(entry)
             path_to_repo_id[absolute_path] = repo_id
 
@@ -438,6 +439,12 @@ class RegistryTranslator:
         return block
 
     @staticmethod
+    def _write_scale_project(repo_data: dict[str, Any], entry: WorkingRepo) -> None:
+        """Record the scale Parent's project, only when set; not hashed, as ``GtsDocument.repo_leaf`` never reads it."""
+        if entry.scale_project:
+            repo_data["scale_project"] = entry.scale_project
+
+    @staticmethod
     def repo_state_dict(registry: WorkingGitTree, entry: WorkingRepo) -> dict[str, Any]:
         """One repository's ``[[repo_state]]`` table; the one builder, for the writer and ``OperatingSpace``."""
         tree_root = registry.get(ROOT_REPO_ID).absolute_path
@@ -472,6 +479,7 @@ class RegistryTranslator:
             repo_data["pinned_tag"] = entry.pinned_tag
             if entry.pinned_root:  # not hashed: derived from commits that are (MerkleCore 3.5)
                 repo_data["pinned_root"] = entry.pinned_root
+        RegistryTranslator._write_scale_project(repo_data, entry)
         if entry.fallback_branch and entry.fallback_branch != DEFAULT_BRANCH and not tagged:
             repo_data["fallback_branch"] = entry.fallback_branch
         if entry.private:

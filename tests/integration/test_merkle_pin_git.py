@@ -168,7 +168,7 @@ def test_a_pinned_project_whose_tag_holds_a_root_installs_ready_and_the_gts_reco
     gts = world.newest_gts(tmp_path)
     assert f'pinned_root = "{_expected_root(world)}"' in _block(gts, "core")
     assert "pinned_root" not in _block(gts, "lib-a") and "pinned_root" not in _block(gts, "demo")
-    assert 'schema_version = "1.4"' in gts.read_text(encoding="utf-8")
+    assert 'schema_version = "1.5"' in gts.read_text(encoding="utf-8")
 
 
 def test_a_library_tag_moved_on_its_remote_after_the_root_was_made_is_refused_by_name_and_nothing_is_installed(tmp_path, world):

@@ -128,7 +128,7 @@ def test_the_written_snapshot_is_1_3_and_round_trips_a_tagged_entry(tmp_path):
     tree = _tree(tmp_path)
     _discover_all(tree)
     data = _written(tree)
-    assert data["document"]["schema_version"] == SnapshotSchema.CURRENT == "1.4"
+    assert data["document"]["schema_version"] == SnapshotSchema.CURRENT == "1.5"
     reloaded = RegistryTranslator.from_gts_document(GtsDocument.from_dict(data))
     lib = _named(reloaded, "lib")
     assert targets_tag(lib) and lib.pinned_tag == "v1"
@@ -180,7 +180,7 @@ def test_older_snapshots_still_load(tmp_path, version):
 
 def test_a_1_5_snapshot_is_refused_by_name(tmp_path):
     data = _written(_tree(tmp_path))
-    data["document"]["schema_version"] = "1.5"
+    data["document"]["schema_version"] = "1.6"
     with pytest.raises(UnsupportedSnapshotFormatError, match="newer ComplexGitSync"):
         GtsDocument.from_dict(data)
 

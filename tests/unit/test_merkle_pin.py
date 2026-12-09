@@ -42,7 +42,7 @@ def test_the_live_rows_leave_out_what_a_release_leaves_out_effective_private(tmp
 
 
 def test_the_schema_is_1_4():
-    assert SnapshotSchema.CURRENT == "1.4"
+    assert SnapshotSchema.CURRENT == "1.5"
 
 
 def test_a_pin_root_records_its_pinned_root_beside_its_tag_and_reads_it_back(tmp_path):
