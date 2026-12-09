@@ -107,7 +107,7 @@
     },
     "git_repo/git_branch.py": {
       "internal_imports": 2,
-      "loc": 506,
+      "loc": 509,
       "public_symbols": 22
     },
     "git_repo/git_repo.py": {
@@ -262,7 +262,7 @@
     },
     "orchestre/installer.py": {
       "internal_imports": 25,
-      "loc": 758,
+      "loc": 761,
       "public_symbols": 1
     },
     "orchestre/memory_chapters.py": {
@@ -297,7 +297,7 @@
     },
     "orchestre/reporting.py": {
       "internal_imports": 32,
-      "loc": 306,
+      "loc": 336,
       "public_symbols": 1
     },
     "orchestre/reports.py": {
@@ -398,11 +398,11 @@
     "tree/git_tree.py": {
       "internal_imports": 22,
       "loc": 1211,
-      "public_symbols": 27
+      "public_symbols": 28
     },
     "tree/git_tree_branch.py": {
       "internal_imports": 17,
-      "loc": 470,
+      "loc": 477,
       "public_symbols": 4
     },
     "tree/gts_document.py": {
@@ -557,7 +557,7 @@
     },
     "tree/registry.py": {
       "internal_imports": 43,
-      "loc": 482,
+      "loc": 489,
       "public_symbols": 1
     },
     "tree/settings.py": {

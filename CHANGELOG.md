@@ -1,5 +1,25 @@
 # Changelog
 
+## 9.6.0 - 2026-12-09
+
+**A change to the branch-naming rule and a stored-format change, released as a minor version by the owner (a fifth exception,
+ParentScaleBranch: the 9.x series is transient).** Every `.gts` this version writes is schema `1.5`, which 9.5.1 and earlier refuse
+by name ("written by a newer ComplexGitSync"). A `1.0` to `1.4` snapshot still loads unchanged, and no State hash moves.
+
+- **A nested Parent the tree only reads is named at its own scale.** A repository that is not the root, holds a nested `.cgs` of
+  another project, is private and read-only here and is pinned by no tag is a scale Parent. Its subtree is resolved as the Parent's
+  own install resolves it: for `cawaqs` on `4X`, the libraries are on `cawaqs_4X`, not on the tree's `<project>_4X` and not on a
+  bare `4X` they never had. A tag still wins outright, and a tree with no such Parent changes nothing.
+- **Nothing in a followed subtree moves or is written.** `checkout`, `branch create`, `merge`, `push` and `commit` leave it alone.
+  A plain `pull` fast-forwards it to the Parent's tip. A branch the Parent's line lacks takes the existing fallback and is reported
+  with the Parent's own command, and no longer blocks `checkout`.
+- **The `.gts` records it by commit** (`scale_project`, the Parent's project, on each followed entry; not hashed).
+- **The install and `status` say so.** One line per Parent names what is read and not written, the fallback notice names the command
+  to run in the Parent's tree, and a hint gives the `tag = "<tag>"` line to type when a tag of the Parent names the commit followed:
+  that freezes the follow into a pin, checked against its release root. No command is added.
+- For Python callers: `tree/parent_scale.ParentScale.of` and `resolve`, `ScaleParent`, `MountGuard.is_scale_parent`,
+  `BranchSource.PARENT_SCALE`, `WorkingRepo.scale_project`, `git_tree.propagated_flags`.
+
 ## 9.5.1 - 2026-12-05
 
 A patch: a line at the end of four commands, and text. No stored format changes: the `.gts` is still schema `1.4`, no hash moves,
