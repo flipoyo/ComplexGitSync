@@ -2,21 +2,21 @@
 
 Ring: 3
 Contract: What the client says about the tree: status, verification output, trees drawn as text.
-Imports: client, git_probes, git_repo, git_tree, git_tree_branch, gts_document, json_render, tree, reports, settings, status_render
+Imports: client, git_probes, git_repo, git_tree, git_tree_branch, gts_document, json_render, parent_scale, tree, reports, settings, status_render
 """
 
 from __future__ import annotations
 
 import json
+import sys
+import warnings
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from ..errors import GitSyncError
 from ..git_repo.git_branch import DEFAULT_BRANCH
 from ..git_repo.git_crypt import GitCrypt
-from ..git_repo.git_repo import (
-    WorkingRepo,
-)
+from ..git_repo.git_repo import WorkingRepo
 from ..json_render import JsonRender
 from ..operating_space.operating_space import OperatingSpace
 from ..status_render import (
@@ -49,26 +49,57 @@ from ..tree.git_tree import (
 )
 from ..tree.git_tree_branch import GitTreeBranches
 from ..tree.gts_document import GtsDocument
-from ..tree.memory.pending import (
-    PendingMemory,
-)
+from ..tree.memory.pending import PendingMemory
 from ..tree.memory.pending_self_history import PendingSelfHistory
-from ..tree.memory.repository import (
-    MOUNT_PATH,
-)
+from ..tree.memory.repository import MOUNT_PATH
 from ..tree.nested_hint import NestedHint
 from ..tree.old_main_line import OldMainLine
 from ..tree.operations.stray_repository_guard import StrayRepositoryGuard
+from ..tree.parent_scale import ParentScale
 from ..tree.settings import Settings
 from .git_probes import GitProbes
-from .reports import (
-    _StatusView,
-)
+from .reports import _StatusView
 from .status_crypt import CRYPT_LEGEND, with_crypt_column
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..tree.branch_findings import BranchFinding
     from .client import ComplexGitSyncClient
+
+
+class _ParentScaleLines:
+    """What a tree says about the repositories it reads at a read-only Parent's scale (ParentScaleBranch P7): the texts are frozen word for word."""
+
+    def __init__(self, client: ComplexGitSyncClient) -> None:
+        self.client = client
+
+    def lines(self, registry: WorkingGitTree) -> list[str]:
+        """The report line, the fallback notice and the freeze hint, once per Parent that has followed entries."""
+        found: dict[str, tuple[Any, list[WorkingRepo]]] = {}
+        for entry in (registry.values() if registry is not None else ()):
+            scale = ParentScale.of(registry, entry)
+            if scale is not None:
+                found.setdefault(scale.repo_id, (scale, []))[1].append(entry)
+        out: list[str] = []
+        for repo_id, (scale, entries) in found.items():
+            parent, example = registry.get(repo_id), min((e.target_ref_name for e in entries if e.target_ref_name), default=scale.branch)
+            out.append(f"info: {parent.name} is read here, not written: its {len(entries)} nested repositories are read at the scale of {scale.project}, on the branches its own install gives them for {scale.branch} (for example {example}). Nothing in this tree moves or writes them.")
+            out.extend(self.fallback(parent, scale, entries) + self.hint(parent))
+        return out
+
+    @staticmethod
+    def fallback(parent: WorkingRepo, scale: Any, entries: list[WorkingRepo]) -> list[str]:
+        """The fallback notice of one Parent, a one-item list, or ``[]`` when no entry fell back."""
+        pairs: dict[tuple[str, str], list[str]] = {}
+        for entry in (e for e in entries if e.fallback_applied):
+            pairs.setdefault((str(entry.target_ref_name), str(entry.resolved_ref_name)), []).append(entry.name)
+        clauses = "; ".join(f"{', '.join(n)} of {parent.name} have no branch {w} yet, so each was cloned on its fallback branch {a}" for (w, a), n in sorted(pairs.items()))
+        return [f"warning: {clauses}. This tree only reads {parent.name}, so it is for {scale.project} to create it: in {parent.absolute_path}, run\n  cgitsync branch create {scale.branch} && cgitsync checkout {scale.branch}"] if pairs else []
+
+    def hint(self, parent: WorkingRepo) -> list[str]:
+        """The freeze hint: the last tag of the Parent that peels to the commit followed, through ``tag_records`` and ``ref_sha``."""
+        runner, sha = self.client.git_runner, parent.commit_sha or ""
+        held = sorted(r[0] for r in runner.tag_records(parent.absolute_path, "*") if sha and runner.ref_sha(parent.absolute_path, r[0]) == sha)
+        return [f'hint: the commit of {parent.name} followed here, {sha[:12]}, is held by its tag {tag}. To freeze the follow into a pin, type tag = "{tag}" on the {parent.name} entry of the .cgs: a tag is checked against its release root and never moves.' for tag in held[-1:]]
 
 
 class Reporting:
@@ -82,6 +113,14 @@ class Reporting:
 
     def __init__(self, client: ComplexGitSyncClient) -> None:
         self.client = client
+
+    def announce_parent_scale(self, registry: WorkingGitTree) -> None:
+        """The install's end block: info and hint on stderr, the fallback notice as a warning (as ``PinVerifier`` warns)."""
+        for line in _ParentScaleLines(self.client).lines(registry):
+            if line.startswith("warning: "):
+                warnings.warn(line[9:], UserWarning, stacklevel=2)
+            else:
+                print(line, file=sys.stderr)
 
     def is_loaded(self) -> bool:
         return self.client.registry is not None or bool(self.client.orchestre.git_tree.repos)
@@ -234,6 +273,7 @@ class Reporting:
                 + ". Run 'cgitsync checkout <branch>' to put it back."
             )
         lines.extend([f"{finding.kind.severity}: {finding.describe()}" for finding in self._findings()] + NestedHint.status_lines(self.client.get_dependency_registry()))
+        lines.extend(_ParentScaleLines(self.client).lines(self.client.get_dependency_registry()))
         lines.extend(StrayRepositoryGuard.status_lines(self.client))
         lines.extend(filter(None, [PendingSelfHistory(self.client._workspace_root() / ".cgitsync").note()]))
         if any(row[2] != PROJECT_SCOPE_LABEL for row in rows):
